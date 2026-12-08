@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   IdCard,
   KeyRound,
+  Lock,
   Mail,
   MapPin,
   Phone,
@@ -13,7 +14,6 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { AccionesFila } from '../../../shared/components/AccionesFila.jsx';
-import { AvatarUsuario, ChipInicialesRol } from '../../../shared/components/AvatarUsuario.jsx';
 import { apiRequest } from '../../../shared/api.js';
 import { useApiData } from '../../../shared/useApiData.js';
 import { EstadoToggle, ESTADOS } from '../../../shared/components/EstadoToggle.jsx';
@@ -98,6 +98,11 @@ export function GestionUsuarios({ usuario: usuarioSesion }) {
   const esUsuarioActual = (usuario) => (
     Boolean(usuarioSesion?.id)
     && String(usuarioSesion.id) === String(usuario?.id)
+  );
+
+  // Cuenta maestra (Maicol): no se puede inactivar ni eliminar.
+  const esProtegido = (usuario) => (
+    String(usuario?.usuario || '').trim().toLowerCase() === 'admin'
   );
 
   const perfilesVinculados = (usuario) => {
@@ -304,6 +309,10 @@ export function GestionUsuarios({ usuario: usuarioSesion }) {
   };
 
   const alternarEstado = async (usuario) => {
+    if (esProtegido(usuario)) {
+      notify('warning', 'Acción no permitida', 'Esta cuenta está protegida y no se puede inactivar.');
+      return;
+    }
     try {
       const actualizado = await apiRequest(`/usuarios/${encodeURIComponent(usuario.id)}/estado`, {
         method: 'PATCH',
@@ -318,6 +327,11 @@ export function GestionUsuarios({ usuario: usuarioSesion }) {
 
   const confirmarEliminar = async () => {
     if (!porEliminar) return;
+    if (esProtegido(porEliminar)) {
+      notify('warning', 'Acción no permitida', 'Esta cuenta está protegida y no se puede eliminar.');
+      setPorEliminar(null);
+      return;
+    }
     if (esUsuarioActual(porEliminar)) {
       notify('warning', 'Acción no permitida', 'No puedes eliminar tu propia cuenta.');
       setPorEliminar(null);
@@ -424,26 +438,17 @@ export function GestionUsuarios({ usuario: usuarioSesion }) {
               {filtrados.map((usuario) => (
                 <tr key={usuario.id} className={claseFilaEstado(usuario.estado, 'usuario')}>
                   <td>
-                    <div className="mca-row" style={{ gap: 10 }}>
-                      <AvatarUsuario
-                        nombre={usuario.nombre}
-                        usuario={usuario.usuario}
-                        genero={usuario.genero}
-                        rol={usuario.rol}
-                        size={36}
-                      />
-                      <div>
-                        <div className="mca-row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                          <strong style={{ display: 'block' }}>{usuario.nombre}</strong>
-                          <ChipInicialesRol
-                            nombre={usuario.nombre}
-                            rol={usuario.rol}
-                            title="Iniciales del nombre + inicial del rol principal"
-                          />
-                        </div>
-                        <span className="mca-muted" style={{ fontSize: 11 }}>@{usuario.usuario}</span>
-                      </div>
+                    <div className="mca-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      <strong style={{ display: 'block' }}>{usuario.nombre}</strong>
+                      {esProtegido(usuario) && (
+                        <Badge tone="warning">
+                          <span className="mca-row" style={{ gap: 4 }}>
+                            <Lock size={10} strokeWidth={2.4} /> Protegida
+                          </span>
+                        </Badge>
+                      )}
                     </div>
+                    <span className="mca-muted" style={{ fontSize: 11 }}>@{usuario.usuario}</span>
                   </td>
                   <td>{usuario.correo || '—'}</td>
                   <td>
@@ -461,17 +466,25 @@ export function GestionUsuarios({ usuario: usuarioSesion }) {
                   <td>{usuario.zona}</td>
                   <td>{usuario.telefono || '—'}</td>
                   <td>
-                    <EstadoToggle
-                      estado={usuario.estado}
-                      estados={ESTADOS.usuario}
-                      onClick={() => alternarEstado(usuario)}
-                    />
+                    {esProtegido(usuario) ? (
+                      <Badge tone={usuario.estado === 'Activo' ? 'success' : 'danger'}>
+                        {usuario.estado}
+                      </Badge>
+                    ) : (
+                      <EstadoToggle
+                        estado={usuario.estado}
+                        estados={ESTADOS.usuario}
+                        onClick={() => alternarEstado(usuario)}
+                      />
+                    )}
                   </td>
                   <td>
                     <AccionesFila
                       onVer={() => setDetalleId(usuario.id)}
                       onEditar={() => abrirEdicion(usuario)}
-                      onEliminar={esUsuarioActual(usuario) ? undefined : () => setPorEliminar(usuario)}
+                      onEliminar={esProtegido(usuario) || esUsuarioActual(usuario)
+                        ? undefined
+                        : () => setPorEliminar(usuario)}
                     />
                   </td>
                 </tr>

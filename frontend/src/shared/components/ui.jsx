@@ -383,6 +383,7 @@ export function Modal({
   size = 'md',
   footer,
   children,
+  className,
 }) {
   useEffect(() => {
     if (!open) return undefined;
@@ -411,7 +412,7 @@ export function Modal({
       }}
     >
       <div
-        className={`mca-modal ${size === 'sm' ? 'mca-modal--sm' : size === 'lg' ? 'mca-modal--lg' : size === 'xl' ? 'mca-modal--xl' : ''}`.trim()}
+        className={`mca-modal ${size === 'sm' ? 'mca-modal--sm' : size === 'lg' ? 'mca-modal--lg' : size === 'xl' ? 'mca-modal--xl' : ''} ${className || ''}`.trim()}
         role="dialog"
         aria-modal="true"
         aria-label={typeof title === 'string' ? title : 'Diálogo'}

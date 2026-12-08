@@ -76,7 +76,7 @@ const FORMULARIO_VACIO = () => ({
   proyecto: '',
   fechaEmision: fechaISO(),
   diasVigencia: '30',
-  ivaPorcentaje: '16',
+  ivaPorcentaje: '19',
   descuento: '0',
   notas: '',
   terminos: '',
@@ -194,6 +194,15 @@ export function Cotizacion() {
     [formulario.items, formulario.descuento, formulario.ivaPorcentaje],
   );
 
+  // Tiempo estimado de ejecución: suma las horas de los servicios (los materiales no suman).
+  const tiempoEstimado = useMemo(() => {
+    const horas = formulario.items.reduce(
+      (total, item) => total + (item.tipo === 'servicio' ? (Number(item.tiempo) || 0) : 0),
+      0,
+    );
+    return { horas, dias: horas > 0 ? Math.max(1, Math.ceil(horas / 8)) : 0 };
+  }, [formulario.items]);
+
   const cuentaDetalle = cotizacionDetalle
     ? cuentas.find((cuenta) => String(cuenta.cotizacionId) === String(cotizacionDetalle.id))
     : null;
@@ -246,6 +255,23 @@ export function Cotizacion() {
     setServicioSeleccionado('');
     setMaterialSeleccionado('');
     setCotizacionesCliente([]);
+  };
+
+  // Valida cada campo al salir de él para que el mensaje aparezca de inmediato.
+  const validarCampoCotizacion = (campo, valor) => {
+    let mensaje;
+    if (campo === 'proyecto' && !String(valor || '').trim()) {
+      mensaje = 'Escribe el nombre del proyecto.';
+    }
+    if (campo === 'descuento' && (String(valor).trim() === ''
+      || !Number.isFinite(Number(valor)) || Number(valor) < 0 || Number(valor) > 100)) {
+      mensaje = 'El descuento debe ser un número entre 0 y 100.';
+    }
+    if (campo === 'iva' && (String(valor).trim() === ''
+      || !Number.isFinite(Number(valor)) || Number(valor) < 0 || Number(valor) > 100)) {
+      mensaje = 'El IVA debe ser un número entre 0 y 100.';
+    }
+    setErrores((actuales) => ({ ...actuales, [campo]: mensaje }));
   };
 
   // Al traer el cliente se listan sus cotizaciones disponibles para seleccionar una.
@@ -366,16 +392,23 @@ export function Cotizacion() {
   };
 
   const actualizarItem = (id, campo, valor) => {
-    setFormulario((actual) => ({
-      ...actual,
-      items: actual.items.map((item) => {
-        if (item.id !== id) return item;
-        if (campo === 'cantidad' || campo === 'precioUnit') {
-          return { ...item, [campo]: valor === '' ? 0 : Number(valor) };
-        }
-        return { ...item, [campo]: valor };
-      }),
-    }));
+    const items = formulario.items.map((item) => {
+      if (item.id !== id) return item;
+      if (campo === 'cantidad' || campo === 'precioUnit' || campo === 'tiempo') {
+        return { ...item, [campo]: valor === '' ? 0 : Number(valor) };
+      }
+      return { ...item, [campo]: valor };
+    });
+    setFormulario((actual) => ({ ...actual, items }));
+    // Alerta en tiempo real mientras se editan cantidades o tiempos.
+    if (campo === 'cantidad' || campo === 'tiempo') {
+      const invalido = items.some((item) => Number(item.cantidad) <= 0)
+        || items.some((item) => item.tipo === 'servicio' && Number(item.tiempo) < 0);
+      setErrores((actuales) => ({
+        ...actuales,
+        items: invalido ? 'Todas las cantidades deben ser mayores que cero.' : undefined,
+      }));
+    }
   };
 
   const quitarItem = (id) => {
@@ -394,6 +427,14 @@ export function Cotizacion() {
     if (formulario.items.length === 0) nuevosErrores.items = 'Agrega al menos un servicio o material.';
     if (formulario.items.some((item) => Number(item.cantidad) <= 0)) {
       nuevosErrores.items = 'Todas las cantidades deben ser mayores que cero.';
+    }
+    const descuentoNumero = Number(formulario.descuento);
+    if (!Number.isFinite(descuentoNumero) || descuentoNumero < 0 || descuentoNumero > 100) {
+      nuevosErrores.descuento = 'El descuento debe ser un número entre 0 y 100.';
+    }
+    const ivaNumero = Number(formulario.ivaPorcentaje);
+    if (!Number.isFinite(ivaNumero) || ivaNumero < 0 || ivaNumero > 100) {
+      nuevosErrores.iva = 'El IVA debe ser un número entre 0 y 100.';
     }
 
     const codigosMateriales = formulario.items
@@ -838,7 +879,7 @@ export function Cotizacion() {
                       className={claseFilaEstado(cotizacion.estadoCotizacion, 'cotizacion')}
                     >
                       <td className="is-nowrap">
-                        <Badge tone="yellow">{cotizacion.id}</Badge>
+                        <Badge tone="neutral">{cotizacion.id}</Badge>
                       </td>
                       <td>
                         <div className="is-primary">{cotizacion.cliente}</div>
@@ -967,8 +1008,13 @@ export function Cotizacion() {
                     setFormulario((actual) => ({ ...actual, proyecto: event.target.value }));
                     setErrores((actual) => ({ ...actual, proyecto: '' }));
                   }}
+                  onBlur={() => validarCampoCotizacion('proyecto', formulario.proyecto)}
                 />
               </Field>
+
+              <div className="mca-field mca-field--full">
+                <span className="mca-label">Datos de contacto (autocompletados del cliente)</span>
+              </div>
 
               <Field label="Documento / NIT">
                 <input
@@ -1069,7 +1115,7 @@ export function Cotizacion() {
                   {cotizacionesCliente.map((cotizacion) => (
                     <div key={cotizacion.id} className="mca-row" style={{ justifyContent: 'space-between' }}>
                       <span className="is-nowrap">
-                        <Badge tone="yellow">{cotizacion.id}</Badge>
+                        <Badge tone="neutral">{cotizacion.id}</Badge>
                         <strong style={{ marginLeft: 8 }}>{cotizacion.proyecto}</strong>
                         <span className="mca-soft" style={{ marginLeft: 8, fontSize: 12 }}>
                           {formatearMoneda(cotizacion.total, 'COP')} · {formatearFecha(cotizacion.fechaEmision)}
@@ -1148,6 +1194,14 @@ export function Cotizacion() {
                       {formatearMoneda(totalesFormulario.montoImpuesto, 'COP')}
                     </span>
                   </div>
+                  <div className="mca-row" style={{ justifyContent: 'space-between', marginTop: 6 }}>
+                    <span className="mca-muted">Tiempo estimado</span>
+                    <span className="mca-strong">
+                      {tiempoEstimado.horas > 0
+                        ? `${tiempoEstimado.horas} h · ${tiempoEstimado.dias} día(s)`
+                        : '—'}
+                    </span>
+                  </div>
                   <hr className="mca-divider" style={{ margin: '12px 0' }} />
                   <div className="mca-row" style={{ justifyContent: 'space-between' }}>
                     <span className="mca-strong">Total</span>
@@ -1177,6 +1231,7 @@ export function Cotizacion() {
                     <th>Descripción</th>
                     <th>Tipo</th>
                     <th>Unidad</th>
+                    <th style={{ width: 96 }}>Tiempo est. (h)</th>
                     <th style={{ width: 110 }}>Cantidad</th>
                     <th style={{ width: 150 }}>Vr. unitario</th>
                     <th className="is-number">Total</th>
@@ -1186,7 +1241,7 @@ export function Cotizacion() {
                 <tbody>
                   {formulario.items.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="mca-table__empty">
+                      <td colSpan={8} className="mca-table__empty">
                         Agrega servicios o materiales para calcular la cotización.
                       </td>
                     </tr>
@@ -1218,6 +1273,24 @@ export function Cotizacion() {
                             </Badge>
                           </td>
                           <td className="is-muted">{item.unidad}</td>
+                          <td>
+                            <input
+                              className="mca-input"
+                              type="number"
+                              min="0"
+                              step="0.5"
+                              style={{ height: 32, padding: '0 8px' }}
+                              value={item.tiempo ?? 0}
+                              disabled={item.tipo !== 'servicio'}
+                              onChange={(event) => actualizarItem(item.id, 'tiempo', event.target.value)}
+                              title={
+                                item.tipo === 'servicio'
+                                  ? 'Horas estimadas de ejecución del servicio'
+                                  : 'Los materiales no tienen tiempo estimado'
+                              }
+                              aria-label={`Tiempo estimado de ${item.descripcion}`}
+                            />
+                          </td>
                           <td>
                             <input
                               className="mca-input"
@@ -1270,7 +1343,7 @@ export function Cotizacion() {
             </div>
 
               <div className="mca-form-grid">
-                <Field label="Descuento (%)">
+                <Field label="Descuento (%)" error={errores.descuento}>
                   <input
                     className="mca-input"
                     type="number"
@@ -1278,12 +1351,18 @@ export function Cotizacion() {
                     max="100"
                     step="0.01"
                     value={formulario.descuento}
-                    onChange={(event) =>
-                      setFormulario((actual) => ({ ...actual, descuento: event.target.value }))
-                    }
+                    onChange={(event) => {
+                      setFormulario((actual) => ({ ...actual, descuento: event.target.value }));
+                      setErrores((actual) => ({ ...actual, descuento: '' }));
+                    }}
+                    onBlur={() => validarCampoCotizacion('descuento', formulario.descuento)}
                   />
                 </Field>
-                <Field label="IVA (%)">
+                <Field
+                  label="IVA (%)"
+                  error={errores.iva}
+                  hint="Viene en 19% y puedes ajustarlo según la venta."
+                >
                   <input
                     className="mca-input"
                     type="number"
@@ -1291,9 +1370,11 @@ export function Cotizacion() {
                     max="100"
                     step="0.01"
                     value={formulario.ivaPorcentaje}
-                    onChange={(event) =>
-                      setFormulario((actual) => ({ ...actual, ivaPorcentaje: event.target.value }))
-                    }
+                    onChange={(event) => {
+                      setFormulario((actual) => ({ ...actual, ivaPorcentaje: event.target.value }));
+                      setErrores((actual) => ({ ...actual, iva: '' }));
+                    }}
+                    onBlur={() => validarCampoCotizacion('iva', formulario.ivaPorcentaje)}
                   />
                 </Field>
                 <Field label="Notas" full>
@@ -1520,6 +1601,7 @@ export function Cotizacion() {
                     <th>Descripción</th>
                     <th>Unidad</th>
                     <th className="is-number">Cant.</th>
+                    <th className="is-number">Tiempo est.</th>
                     <th className="is-number">Vr. unitario</th>
                     <th className="is-number">Vr. total</th>
                   </tr>
@@ -1536,6 +1618,11 @@ export function Cotizacion() {
                       </td>
                       <td className="is-muted">{item.unidad}</td>
                       <td className="is-number">{item.cantidad.toLocaleString('es-CO')}</td>
+                      <td className="is-number">
+                        {item.tipo === 'servicio' && Number(item.tiempo) > 0
+                          ? `${Number(item.tiempo).toLocaleString('es-CO')} h`
+                          : '—'}
+                      </td>
                       <td className="is-number">{formatearMoneda(item.precioUnit, 'COP')}</td>
                       <td className="is-number mca-strong">
                         {formatearMoneda(item.cantidad * item.precioUnit, 'COP')}

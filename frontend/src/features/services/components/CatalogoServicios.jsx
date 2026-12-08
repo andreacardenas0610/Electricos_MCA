@@ -317,24 +317,13 @@ export function CatalogoServicios() {
       return;
     }
 
-    const cantidad = Number(seleccion.cantidad);
-    if (!Number.isFinite(cantidad) || cantidad <= 0) {
-      setErrorMaterial('La cantidad del material debe ser mayor que cero.');
-      return;
-    }
-
     if (formulario.materiales.some((item) => item.codigo === material.id)) {
       setErrorMaterial(`${material.nombre} ya está asignado al servicio; no se puede repetir.`);
       return;
     }
 
-    if (cantidad > material.stock) {
-      notify(
-        'warning',
-        'Advertencia de stock',
-        `${material.nombre} tiene ${material.stock} ${material.unidad.toLowerCase()} en inventario y el servicio solicita ${cantidad}.`,
-      );
-    }
+    // La cantidad se define en la cotización: el servicio solo lista los materiales.
+    const cantidad = 1;
 
     setFormulario((actual) => ({
       ...actual,
@@ -358,18 +347,6 @@ export function CatalogoServicios() {
     setFormulario((actual) => ({
       ...actual,
       materiales: actual.materiales.filter((item) => item.codigo !== codigo),
-    }));
-  };
-
-  const cambiarCantidadMaterial = (codigo, valor) => {
-    const cantidad = Number(valor) > 0 ? Number(valor) : 0;
-    setFormulario((actual) => ({
-      ...actual,
-      materiales: actual.materiales.map((item) => {
-        if (item.codigo !== codigo) return item;
-        const inventario = materiales.find((material) => material.id === codigo);
-        return { ...item, cantidad, stock: inventario?.stock ?? item.stock };
-      }),
     }));
   };
 
@@ -839,26 +816,11 @@ export function CatalogoServicios() {
               />
             </Field>
 
-            <Field label="Estado del servicio">
-              <select
-                className="mca-select"
-                value={formulario.estado}
-                onChange={(event) =>
-                  setFormulario((actual) => ({ ...actual, estado: event.target.value }))
-                }
-              >
-                {ESTADOS.servicio.map((estado) => (
-                  <option key={estado.nombre} value={estado.nombre}>
-                    {estado.nombre}
-                  </option>
-                ))}
-              </select>
-            </Field>
-
             <Field
               label="Horas estimadas"
               error={errores.horas}
-              hint={`Sugerido por la moneda ${formulario.moneda}: ${regla.horas} h.`}
+              hint={`Sugerido por la moneda ${formulario.moneda}: ${regla.horas} h · más de 8 h se reparte en ${diasEstimados} día(s).`}
+              tooltip="Horas que reserva la agenda. El tiempo estimado en días se calcula solo."
             >
               <input
                 className="mca-input"
@@ -874,13 +836,20 @@ export function CatalogoServicios() {
               />
             </Field>
 
-            <Field label="Tiempo estimado" hint="Se usa para agendar horas y fechas.">
-              <input
-                className="mca-input"
-                type="text"
-                value={`${horasFormulario} h · ${horasFormulario >= 8 ? `${diasEstimados} día(s)` : 'Mismo día'}`}
-                disabled
-              />
+            <Field label="Estado del servicio">
+              <select
+                className="mca-select"
+                value={formulario.estado}
+                onChange={(event) =>
+                  setFormulario((actual) => ({ ...actual, estado: event.target.value }))
+                }
+              >
+                {ESTADOS.servicio.map((estado) => (
+                  <option key={estado.nombre} value={estado.nombre}>
+                    {estado.nombre}
+                  </option>
+                ))}
+              </select>
             </Field>
 
             <div className="mca-field mca-field--full">
@@ -917,26 +886,13 @@ export function CatalogoServicios() {
                     </option>
                   ))}
                 </select>
-                <input
-                  className="mca-input"
-                  type="number"
-                  min="0"
-                  step="1"
-                  style={{ width: 96 }}
-                  value={seleccion.cantidad}
-                  onChange={(event) => {
-                    setSeleccion((actual) => ({ ...actual, cantidad: event.target.value }));
-                    setErrorMaterial('');
-                  }}
-                  aria-label="Cantidad del material"
-                />
                 <Button size="sm" icon={Plus} onClick={agregarMaterial}>
                   Agregar
                 </Button>
               </div>
               <span className="mca-hint">
-                Estos materiales se cargan automáticamente al cotizar el servicio y puedes seguir
-                agregando más desde la cotización. Un material no se puede repetir.
+                Estos materiales se listan al cotizar el servicio y la cantidad se define en la
+                cotización. Un material no se puede repetir.
               </span>
               {errorMaterial && <span className="mca-error" role="alert">{errorMaterial}</span>}
               {errores.materiales && (
@@ -953,7 +909,6 @@ export function CatalogoServicios() {
                     <thead>
                       <tr>
                         <th>Material</th>
-                        <th className="is-number">Cantidad</th>
                         <th className="is-number">Stock</th>
                         <th className="is-number">Costo</th>
                         <th className="mca-center">Acción</th>
@@ -963,26 +918,13 @@ export function CatalogoServicios() {
                       {formulario.materiales.map((material) => (
                         <tr
                           key={material.codigo}
-                          className={material.cantidad > material.stock ? 'mca-row--critico' : ''}
+                          className={Number(material.stock) <= 0 ? 'mca-row--critico' : ''}
                         >
                           <td className="is-primary">
                             {material.nombre}
                             <div className="mca-soft" style={{ fontSize: 11 }}>
                               {material.codigo}
                             </div>
-                          </td>
-                          <td className="is-number">
-                            <input
-                              className="mca-input"
-                              type="number"
-                              min="0"
-                              step="1"
-                              style={{ width: 86, textAlign: 'right' }}
-                              value={material.cantidad}
-                              onChange={(event) =>
-                                cambiarCantidadMaterial(material.codigo, event.target.value)
-                              }
-                            />
                           </td>
                           <td className="is-number">{Number(material.stock)}</td>
                           <td className="is-number">
@@ -1007,8 +949,9 @@ export function CatalogoServicios() {
                   </table>
                 </div>
                 <span className="mca-hint">
-                  Costo en materiales: <strong>{formatearMoneda(costoServicioMateriales, 'COP')}</strong>{' '}
-                  · se descuenta del inventario cuando la cotización se aprueba.
+                  Costo de referencia en materiales:{' '}
+                  <strong>{formatearMoneda(costoServicioMateriales, 'COP')}</strong>{' '}
+                  · la cantidad final se define en cada cotización.
                 </span>
               </div>
             )}

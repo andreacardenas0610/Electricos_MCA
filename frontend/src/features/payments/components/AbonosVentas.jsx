@@ -66,6 +66,24 @@ const FORMULARIO_PAGO = () => ({
 
 const escaparCsv = (valor) => `"${String(valor ?? '').replace(/"/g, '""')}"`;
 
+// El campo de monto acepta separadores de miles (1.500.000) y decimales con
+// coma (1.500.000,50): se formatea en tiempo real mientras se escribe.
+// Los puntos siempre son separadores de miles; la coma separa los decimales.
+const normalizarEntradaMonto = (valor) => {
+  const limpio = String(valor ?? '').replace(/[^\d,.]/g, '');
+  if (!limpio) return '';
+  const [primero, ...resto] = limpio.split(',');
+  const entera = primero.replace(/\./g, '').replace(/\D/g, '');
+  const miles = entera ? entera.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '';
+  const decimales = resto.join('').replace(/\D/g, '').slice(0, 2);
+  return decimales ? `${miles},${decimales}` : miles;
+};
+
+const montoNumerico = (valor) => {
+  const limpio = String(valor ?? '').replace(/\./g, '').replace(',', '.');
+  return Number(limpio);
+};
+
 export default function AbonosVentas() {
   const {
     data: cuentas,
@@ -84,6 +102,7 @@ export default function AbonosVentas() {
   const [formPago, setFormPago] = useState(FORMULARIO_PAGO);
   const [erroresPago, setErroresPago] = useState({});
   const [pagoEliminar, setPagoEliminar] = useState(null);
+  const [pagoAnular, setPagoAnular] = useState(null);
 
   const { toast, notify, close } = useToast();
 
@@ -176,7 +195,7 @@ export default function AbonosVentas() {
       cotizacionId: cuenta ? String(cuenta.cotizacionId) : '',
       // Siempre se ofrece el 30% del total, sin pasar del saldo pendiente.
       monto: cuenta
-        ? String(Math.min(minimoAbonoInicial(cuenta), Number(cuenta.saldo) || 0))
+        ? normalizarEntradaMonto(String(Math.min(minimoAbonoInicial(cuenta), Number(cuenta.saldo) || 0)))
         : '',
     });
     setDetalleClave(null);
@@ -189,7 +208,7 @@ export default function AbonosVentas() {
     setErroresPago({});
     setFormPago({
       cotizacionId: String(pago.cotizacionId),
-      monto: String(pago.monto),
+      monto: normalizarEntradaMonto(String(pago.monto)),
       metodo: pago.metodo,
       fecha: pago.fecha,
       hora: pago.hora,
@@ -228,22 +247,31 @@ export default function AbonosVentas() {
     }
   };
 
+  // Validación del monto en tiempo real: se reutiliza mientras se escribe y al guardar.
+  const validarMontoPago = (valor) => {
+    const monto = montoNumerico(valor);
+    if (!String(valor || '').trim()) return 'Ingresa un monto mayor que cero.';
+    if (!Number.isFinite(monto) || monto <= 0) return 'Ingresa un monto mayor que cero.';
+    if (monto > disponibleFormulario + 0.01) {
+      return `El monto supera el disponible (${formatearMoneda(disponibleFormulario, 'COP')}).`;
+    }
+    if (primerAbono && monto + 0.01 < minimoInicial) {
+      return `El primer abono debe ser mínimo ${formatearMoneda(minimoInicial, 'COP')} (${ABONO_MINIMO_PORCENTAJE}% del total).`;
+    }
+    return undefined;
+  };
+
   const handleGuardarPago = async (event) => {
     event.preventDefault();
 
-    const monto = Number(formPago.monto);
+    const monto = montoNumerico(formPago.monto);
     const nuevosErrores = {};
 
     if (modoPago === 'crear' && !formPago.cotizacionId) {
       nuevosErrores.cotizacionId = 'Selecciona la cotización que recibe el abono.';
     }
-    if (!Number.isFinite(monto) || monto <= 0) {
-      nuevosErrores.monto = 'Ingresa un monto mayor que cero.';
-    } else if (monto > disponibleFormulario + 0.01) {
-      nuevosErrores.monto = `El monto supera el disponible (${formatearMoneda(disponibleFormulario, 'COP')}).`;
-    } else if (primerAbono && monto + 0.01 < minimoInicial) {
-      nuevosErrores.monto = `El primer abono debe ser mínimo ${formatearMoneda(minimoInicial, 'COP')} (${ABONO_MINIMO_PORCENTAJE}% del total).`;
-    }
+    const errorMonto = validarMontoPago(formPago.monto);
+    if (errorMonto) nuevosErrores.monto = errorMonto;
     if (!formPago.metodo) nuevosErrores.metodo = 'Selecciona el método de pago.';
     if (!formPago.fecha) nuevosErrores.fecha = 'Selecciona la fecha del pago.';
     if (formPago.fecha && fechaPagoFutura(formPago.fecha)) {
@@ -316,6 +344,23 @@ export default function AbonosVentas() {
       notify('error', 'No se pudo eliminar el abono', error.message);
     } finally {
       setPagoEliminar(null);
+    }
+  };
+
+  const confirmarAnularPago = async () => {
+    if (!pagoAnular) return;
+    try {
+      await apiRequest(`/pagos/${encodeURIComponent(pagoAnular.id)}/anular`, { method: 'PATCH' });
+      await cargarCuentas();
+      notify(
+        'success',
+        'Abono anulado',
+        `${pagoAnular.id} quedó anulado. Dejó de contar en el saldo de ${pagoAnular.cotizacionId} y su registro se conserva en el historial.`,
+      );
+    } catch (error) {
+      notify('error', 'No se pudo anular el abono', error.message);
+    } finally {
+      setPagoAnular(null);
     }
   };
 
@@ -393,7 +438,7 @@ export default function AbonosVentas() {
     const valor = porcentaje === 1
       ? disponibleFormulario
       : Math.round(disponibleFormulario * porcentaje);
-    setFormPago((prev) => ({ ...prev, monto: String(valor) }));
+    setFormPago((prev) => ({ ...prev, monto: normalizarEntradaMonto(String(valor)) }));
     setErroresPago((prev) => ({ ...prev, monto: undefined }));
   };
 
@@ -401,7 +446,7 @@ export default function AbonosVentas() {
   const montoSugerido = Math.min(minimoInicial, disponibleFormulario);
 
   const aplicarMinimoInicial = () => {
-    setFormPago((prev) => ({ ...prev, monto: String(montoSugerido) }));
+    setFormPago((prev) => ({ ...prev, monto: normalizarEntradaMonto(String(montoSugerido)) }));
     setErroresPago((prev) => ({ ...prev, monto: undefined }));
   };
 
@@ -453,7 +498,7 @@ export default function AbonosVentas() {
       </div>
 
       <Panel
-        title="Cuentas por cobrar"
+        title="Cuentas de abonos"
         subtitle={`${filtradas.length} de ${cuentas.length} cuentas`}
         actions={
           <>
@@ -672,7 +717,10 @@ export default function AbonosVentas() {
                       {cuentaDetalle.pagos.map((pago) => (
                         <tr key={pago.id}>
                           <td className="is-nowrap">
-                            <Badge tone="info">{pago.id}</Badge>
+                            <div className="mca-row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                              <Badge tone="info">{pago.id}</Badge>
+                              {pago.estado === 'Anulado' && <Badge tone="danger">Anulado</Badge>}
+                            </div>
                           </td>
                           <td className="is-nowrap">
                             <div className="is-primary" style={{ fontSize: 12 }}>
@@ -696,7 +744,7 @@ export default function AbonosVentas() {
                           </td>
                           <td className="mca-center">
                             <AccionesFila
-                              onEditar={() => abrirEditarPago(pago)}
+                              onAnular={pago.estado === 'Anulado' ? undefined : () => setPagoAnular(pago)}
                               onEliminar={() => setPagoEliminar(pago)}
                             />
                           </td>
@@ -778,15 +826,15 @@ export default function AbonosVentas() {
           >
             <input
               className="mca-input"
-              type="number"
-              min="0"
-              step="0.01"
+              type="text"
+              inputMode="decimal"
               value={formPago.monto}
-              onChange={(event) => {
-                setFormPago((prev) => ({ ...prev, monto: event.target.value }));
-                setErroresPago((prev) => ({ ...prev, monto: undefined }));
+              onChange={(evento) => {
+                const formateado = normalizarEntradaMonto(evento.target.value);
+                setFormPago((prev) => ({ ...prev, monto: formateado }));
+                setErroresPago((prev) => ({ ...prev, monto: validarMontoPago(formateado) }));
               }}
-              placeholder={String(montoSugerido)}
+              placeholder={normalizarEntradaMonto(String(montoSugerido))}
             />
             <div className="mca-row" style={{ gap: 6, marginTop: 6 }}>
               <Button size="sm" variant="ghost" onClick={aplicarMinimoInicial}>
@@ -885,6 +933,19 @@ export default function AbonosVentas() {
         confirmLabel="Eliminar abono"
         onCancel={() => setPagoEliminar(null)}
         onConfirm={confirmarEliminarPago}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pagoAnular)}
+        title="Anular abono"
+        message={
+          pagoAnular
+            ? `Se anulará el abono ${pagoAnular.id} por ${formatearMoneda(pagoAnular.monto, 'COP')} de la cuenta ${pagoAnular.cotizacionId}. Dejará de contar en el saldo y su registro quedará marcado como Anulado.`
+            : ''
+        }
+        confirmLabel="Anular abono"
+        onCancel={() => setPagoAnular(null)}
+        onConfirm={confirmarAnularPago}
       />
 
       <Toast toast={toast} onClose={close} />

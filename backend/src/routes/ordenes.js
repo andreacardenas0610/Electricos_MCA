@@ -787,6 +787,13 @@ router.patch('/:id/estado', async (req, res, next) => {
       return res.status(400).json({ mensaje: 'El estado solicitado no es válido para esta cuenta.' });
     }
 
+    if (nombreNuevoEstado === 'Finalizada' && orden.servicio_id == null) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        mensaje: 'No se puede finalizar la orden sin un servicio asociado. Asigna un servicio antes de finalizarla.',
+      });
+    }
+
     await client.query(
       'UPDATE ordenes_servicio SET estado_id = $1, actualizado_en = now() WHERE id = $2',
       [estadoNuevo.id, ordenId],

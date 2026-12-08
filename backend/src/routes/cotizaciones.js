@@ -161,6 +161,7 @@ function normalizarItem(row) {
     unidad: row.unidad,
     monedaServicio: row.moneda_servicio,
     orden: row.orden,
+    tiempo: Number(row.tiempo ?? 0),
   };
 }
 
@@ -202,7 +203,7 @@ async function consultarItems(client, codigos) {
   if (!codigos.length) return new Map();
   const { rows } = await client.query(
     `SELECT id, cotizacion_codigo, tipo, referencia_id, descripcion,
-            cantidad, precio_unitario, unidad, moneda_servicio, orden
+            cantidad, precio_unitario, unidad, moneda_servicio, orden, tiempo
      FROM cotizacion_items
      WHERE cotizacion_codigo = ANY($1::varchar[])
      ORDER BY orden, id`,
@@ -242,8 +243,8 @@ async function guardarItems(client, codigo, items) {
     await client.query(
       `INSERT INTO cotizacion_items
          (cotizacion_codigo, tipo, referencia_id, descripcion, cantidad,
-          precio_unitario, unidad, moneda_servicio, orden)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          precio_unitario, unidad, moneda_servicio, orden, tiempo)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [
         codigo,
         item.tipo || 'item',
@@ -254,6 +255,7 @@ async function guardarItems(client, codigo, items) {
         item.unidad || 'Unidad',
         item.monedaServicio || null,
         indice,
+        Number(item.tiempo) || 0,
       ],
     );
   }

@@ -126,17 +126,26 @@ async function crearUsuarioTercero(client, datos, tercero, personaId, credencial
   if (typeof password !== 'string' || password.length < 8) {
     throw Object.assign(new Error('La contraseña debe tener al menos 8 caracteres.'), { status: 400 });
   }
-  const duplicado = await client.query(
-    `SELECT id FROM usuarios
+  const { rows: duplicado } = await client.query(
+    `SELECT usuario, correo_electronico, tercero_id, persona_id FROM usuarios
      WHERE lower(usuario) = lower($1) OR persona_id = $2 OR tercero_id = $3
-        OR lower(correo_electronico) = lower($4)`,
+        OR lower(correo_electronico) = lower($4)
+     LIMIT 1`,
     [usuario, personaId, tercero.id, tercero.correo_electronico],
   );
-  if (duplicado.rows[0]) {
-    throw Object.assign(
-      new Error('Ya existe una cuenta para esa persona, ese correo o ese nombre de usuario.'),
-      { status: 409 },
-    );
+  const fila = duplicado[0];
+  if (fila) {
+    let motivo = 'Ya existe una cuenta con esos datos.';
+    if (String(fila.usuario || '').toLowerCase() === usuario.toLowerCase()) {
+      motivo = `El nombre de usuario "${usuario}" ya está en uso.`;
+    } else if (fila.tercero_id != null && Number(fila.tercero_id) === Number(tercero.id)) {
+      motivo = 'Ya existe una cuenta móvil para este tercero.';
+    } else if (fila.persona_id != null && Number(fila.persona_id) === Number(personaId)) {
+      motivo = 'Ya existe una cuenta para esta persona.';
+    } else if (String(fila.correo_electronico || '').toLowerCase() === String(tercero.correo_electronico || '').toLowerCase()) {
+      motivo = 'El correo ya está asociado a una cuenta existente.';
+    }
+    throw Object.assign(new Error(motivo), { status: 409 });
   }
   const { rows: columnas } = await client.query(
     `SELECT column_name FROM information_schema.columns

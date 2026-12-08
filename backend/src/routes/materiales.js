@@ -136,8 +136,10 @@ function validarMaterial(datos) {
   if (!Number.isFinite(Number(datos.stock)) || Number(datos.stock) < 0) {
     errores.push('stock debe ser un número mayor o igual a cero.');
   }
-  if (!Number.isFinite(Number(datos.precioUnitario)) || Number(datos.precioUnitario) < 0) {
-    errores.push('precioUnitario debe ser un número mayor o igual a cero.');
+  if (datos.precioUnitario == null || String(datos.precioUnitario).trim() === '') {
+    errores.push('El precio unitario es obligatorio: escribe su valor en pesos.');
+  } else if (!Number.isFinite(Number(datos.precioUnitario)) || Number(datos.precioUnitario) < 0) {
+    errores.push('El precio unitario debe ser un número mayor o igual a cero.');
   }
   if (datos.stockMinimo !== undefined
     && (!Number.isFinite(Number(datos.stockMinimo)) || Number(datos.stockMinimo) < 0)) {

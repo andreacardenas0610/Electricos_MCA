@@ -15,6 +15,7 @@ export function crearItemServicio(servicio, cantidad = 1) {
     precioUnit: redondear(precioEnCOP(servicio.precioNumerico, servicio.moneda)),
     unidad: servicio.unidad || 'Servicio',
     monedaServicio: servicio.moneda,
+    tiempo: numero(servicio.horas, 0) || 0,
   };
 }
 
@@ -27,6 +28,7 @@ export function crearItemMaterial(material, cantidad = 1) {
     cantidad: numero(cantidad, 1) || 1,
     precioUnit: redondear(material.precioUnitario),
     unidad: material.unidad || 'Unidad',
+    tiempo: 0,
   };
 }
 
@@ -40,6 +42,7 @@ export function normalizarItem(item, indice = 0) {
     precioUnit: Math.max(0, numero(item.precioUnit ?? item.precioUnitario)),
     unidad: item.unidad || 'Unidad',
     monedaServicio: item.monedaServicio || null,
+    tiempo: Math.max(0, numero(item.tiempo, 0)),
     orden: indice,
   };
 }

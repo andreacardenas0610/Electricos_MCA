@@ -40,6 +40,7 @@ export function normalizarPago(pago) {
     metodo: pago.metodo || pago.metodoPago || 'Efectivo',
     referencia: pago.referencia || '',
     nota: pago.nota || '',
+    estado: pago.estado || 'Activo',
     cotizacion: {
       id: String(snapshot.id || pago.cotizacionId || ''),
       cliente: snapshot.cliente || pago.cliente || 'Cliente',

@@ -5,7 +5,6 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock3,
-  Coins,
   FileText,
   Gauge,
   PackageOpen,
@@ -67,7 +66,12 @@ const valorCompacto = (valor) => {
   return numero > 0 ? `$${numero}` : '—';
 };
 
-export function PanelControl({ onNavegar }) {
+export function PanelControl({ onNavegar, permisos }) {
+  // Los accesos directos respetan el RBAC: si el rol no puede "ver" el módulo,
+  // el botón no aparece (sin permisos en la sesión se muestra todo por compatibilidad).
+  const puedeVer = (modulo) => (
+    !permisos || (permisos[modulo] || []).includes('ver')
+  );
   const {
     data: datos,
     error,
@@ -161,16 +165,8 @@ export function PanelControl({ onNavegar }) {
     () => pendientes.filter((cotizacion) => cotizacionVencida(cotizacion)),
     [pendientes],
   );
-  const cuentasPorCobrar = useMemo(
-    () => cuentasActivas
-      .filter((cuenta) => cuenta.saldo > 0)
-      .sort((a, b) => Number(b.saldo) - Number(a.saldo)),
-    [cuentasActivas],
-  );
 
-  const cuentasConSaldo = cuentasPorCobrar.length;
   const serviciosActivos = datos.servicios.filter((servicio) => servicio.estado === 'Activo').length;
-  const clientesActivos = datos.clientes.filter((cliente) => cliente.estado !== 'Inactivo').length;
   const totalAlertas = datos.incidencias.length + stockCritico.length + cotizacionesVencidas.length;
   const porcentajeRecaudo = resumenCobro.facturado > 0
     ? Math.min(100, Math.round((resumenCobro.abonado / resumenCobro.facturado) * 100))
@@ -236,12 +232,16 @@ export function PanelControl({ onNavegar }) {
         icon={Gauge}
         actions={
           <>
-            <Button icon={CalendarDays} onClick={() => navegar('programacion')}>
-              Ver agenda
-            </Button>
-            <Button variant="primary" icon={Plus} onClick={() => navegar('Cotizacion')}>
-              Nueva cotización
-            </Button>
+            {puedeVer('agenda') && (
+              <Button icon={CalendarDays} onClick={() => navegar('programacion')}>
+                Ver agenda
+              </Button>
+            )}
+            {puedeVer('cotizaciones') && (
+              <Button variant="primary" icon={Plus} onClick={() => navegar('Cotizacion')}>
+                Nueva cotización
+              </Button>
+            )}
           </>
         }
       />
@@ -264,7 +264,7 @@ export function PanelControl({ onNavegar }) {
         <KpiCard
           label="Saldo por cobrar"
           value={formatearMoneda(resumenCobro.saldo, 'COP')}
-          hint={`${cuentasConSaldo} cuentas con saldo pendiente`}
+          hint="Pendiente de recaudo"
           icon={Clock3}
           tone="warning"
         />
@@ -344,14 +344,16 @@ export function PanelControl({ onNavegar }) {
             title="Próximos servicios"
             subtitle={`${agendaHoy.length} para hoy · margen de 30 min entre servicios del mismo técnico`}
             actions={
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={CalendarDays}
-                onClick={() => navegar('programacion')}
-              >
-                Ver agenda
-              </Button>
+              puedeVer('agenda') ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={CalendarDays}
+                  onClick={() => navegar('programacion')}
+                >
+                  Ver agenda
+                </Button>
+              ) : undefined
             }
             flush
           >
@@ -361,9 +363,11 @@ export function PanelControl({ onNavegar }) {
                 title="Sin servicios próximos"
                 message="Agenda un servicio para verlo reflejado en el panel."
                 action={
-                  <Button size="sm" icon={Plus} onClick={() => navegar('programacion')}>
-                    Agendar servicio
-                  </Button>
+                  puedeVer('agenda') ? (
+                    <Button size="sm" icon={Plus} onClick={() => navegar('programacion')}>
+                      Agendar servicio
+                    </Button>
+                  ) : undefined
                 }
               />
             ) : (
@@ -442,9 +446,11 @@ export function PanelControl({ onNavegar }) {
                   {formatearMoneda(valorPendiente, 'COP')}
                 </div>
               </div>
-              <Button variant="ghost" size="sm" onClick={() => navegar('Cotizacion')}>
-                Revisar
-              </Button>
+              {puedeVer('cotizaciones') && (
+                <Button variant="ghost" size="sm" onClick={() => navegar('Cotizacion')}>
+                  Revisar
+                </Button>
+              )}
             </div>
 
             {pendientes.length === 0 ? (
@@ -528,80 +534,22 @@ export function PanelControl({ onNavegar }) {
                   </div>
                 ))}
                 <div className="mca-row" style={{ gap: 6 }}>
-                  {datos.incidencias.length > 0 && (
+                  {datos.incidencias.length > 0 && puedeVer('agenda') && (
                     <Button variant="ghost" size="sm" onClick={() => navegar('programacion')}>
                       Revisar agenda
                     </Button>
                   )}
-                  {cotizacionesVencidas.length > 0 && (
+                  {cotizacionesVencidas.length > 0 && puedeVer('cotizaciones') && (
                     <Button variant="ghost" size="sm" onClick={() => navegar('Cotizacion')}>
                       Revisar cotizaciones
                     </Button>
                   )}
-                  {stockCritico.length > 0 && (
+                  {stockCritico.length > 0 && puedeVer('materiales') && (
                     <Button variant="ghost" size="sm" onClick={() => navegar('materiales')}>
                       Ver inventario
                     </Button>
                   )}
                 </div>
-              </div>
-            )}
-          </Panel>
-
-          <Panel
-            title="Cuentas por cobrar"
-            subtitle={`${cuentasPorCobrar.length} cuentas con saldo · ${clientesActivos} clientes activos`}
-            actions={
-              <Badge tone={cuentasPorCobrar.length ? 'warning' : 'success'}>
-                {cuentasPorCobrar.length}
-              </Badge>
-            }
-          >
-            <div className="mca-row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
-              <div>
-                <div className="mca-chart-caption">Saldo total por recaudar</div>
-                <div className="mca-chart-total" style={{ fontSize: 24 }}>
-                  {formatearMoneda(resumenCobro.saldo, 'COP')}
-                </div>
-              </div>
-              <Button variant="ghost" size="sm" onClick={() => navegar('AbonosVentas')}>
-                Ver cartera
-              </Button>
-            </div>
-
-            {cuentasPorCobrar.length === 0 ? (
-              <div className="mca-notice is-success" style={{ marginTop: 14 }}>
-                <CheckCircle2 size={16} strokeWidth={2} />
-                <div>Sin saldos pendientes: toda la cartera está al día.</div>
-              </div>
-            ) : (
-              <div className="mca-list" style={{ marginTop: 12 }}>
-                {cuentasPorCobrar.slice(0, 4).map((cuenta) => (
-                  <button
-                    key={cuenta.id ?? cuenta.codigo}
-                    type="button"
-                    className="mca-list__item mca-list__item--button"
-                    onClick={() => navegar('AbonosVentas')}
-                  >
-                    <div className="mca-list__icon">
-                      <Coins size={16} strokeWidth={1.9} />
-                    </div>
-                    <div className="mca-list__body">
-                      <div className="mca-list__title">{cuenta.cliente}</div>
-                      <div className="mca-list__meta">
-                        {cuenta.codigo} · {cuenta.estado}
-                      </div>
-                    </div>
-                    <div className="mca-list__value">
-                      <div className="mca-list__amount">
-                        {formatearMoneda(cuenta.saldo, 'COP')}
-                      </div>
-                      <div className="mca-list__hint">
-                        de {formatearMoneda(cuenta.montoTotal, 'COP')}
-                      </div>
-                    </div>
-                  </button>
-                ))}
               </div>
             )}
           </Panel>
@@ -623,16 +571,18 @@ export function PanelControl({ onNavegar }) {
           actividadDetalle && (
             <>
               <Button onClick={() => setDetalleId(null)}>Cerrar</Button>
-              <Button
-                variant="primary"
-                icon={CalendarDays}
-                onClick={() => {
-                  setDetalleId(null);
-                  navegar('programacion');
-                }}
-              >
-                Gestionar en agenda
-              </Button>
+              {puedeVer('agenda') && (
+                <Button
+                  variant="primary"
+                  icon={CalendarDays}
+                  onClick={() => {
+                    setDetalleId(null);
+                    navegar('programacion');
+                  }}
+                >
+                  Gestionar en agenda
+                </Button>
+              )}
             </>
           )
         }

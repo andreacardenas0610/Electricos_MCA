@@ -47,6 +47,7 @@ function normalizarPago(row) {
     metodo: row.metodo,
     referencia: row.referencia || '',
     nota: row.nota || '',
+    estado: row.estado || 'Activo',
     cotizacion: {
       id: row.cotizacion_referencia,
       cliente: row.cliente_nombre,
@@ -77,7 +78,7 @@ function validarPago(datos, crear = false) {
 async function obtenerPago(client, codigo) {
   const { rows } = await client.query(
     `SELECT p.codigo, p.cotizacion_referencia, p.monto, p.fecha, p.hora,
-            p.metodo, p.referencia, p.nota, p.cliente_nombre, p.documento,
+            p.metodo, p.referencia, p.nota, p.estado, p.cliente_nombre, p.documento,
             p.proyecto, p.monto_total
      FROM pagos p WHERE p.codigo = $1`,
     [codigo],
@@ -97,7 +98,8 @@ router.get('/cuentas', async (req, res, next) => {
       pool.query(
         `SELECT c.codigo, c.cliente_id, c.cliente_nombre, c.documento,
                 c.proyecto, c.fecha_emision, c.total, c.estado,
-                COALESCE(SUM(p.monto), 0) AS abonado, COUNT(p.id)::int AS cantidad_pagos
+                COALESCE(SUM(p.monto) FILTER (WHERE p.estado = 'Activo'), 0) AS abonado,
+                COUNT(p.id) FILTER (WHERE p.estado = 'Activo')::int AS cantidad_pagos
          FROM cotizaciones c
          LEFT JOIN pagos p ON p.cotizacion_codigo = c.codigo
          GROUP BY c.codigo
@@ -107,7 +109,7 @@ router.get('/cuentas', async (req, res, next) => {
       pool.query(
         `SELECT p.codigo, p.cotizacion_referencia, p.cliente_nombre, p.documento,
                 p.proyecto, p.monto_total, p.monto, p.fecha, p.hora,
-                p.metodo, p.referencia, p.nota
+                p.metodo, p.referencia, p.nota, p.estado
          FROM pagos p
          WHERE p.cotizacion_codigo IS NULL
          ORDER BY p.fecha DESC, p.hora DESC, p.id DESC`,
@@ -116,7 +118,7 @@ router.get('/cuentas', async (req, res, next) => {
     const cotizacionPagos = await pool.query(
       `SELECT p.codigo, p.cotizacion_referencia, p.cliente_nombre, p.documento,
               p.proyecto, p.monto_total, p.monto, p.fecha, p.hora,
-              p.metodo, p.referencia, p.nota
+              p.metodo, p.referencia, p.nota, p.estado
        FROM pagos p
        WHERE p.cotizacion_codigo IS NOT NULL
        ORDER BY p.fecha DESC, p.hora DESC, p.id DESC`,
@@ -157,7 +159,10 @@ router.get('/cuentas', async (req, res, next) => {
       .map(([codigo, movimientos]) => {
         const referencia = movimientos[0].cotizacion;
         const total = redondear(referencia.montoTotal);
-        const abonado = redondear(movimientos.reduce((suma, pago) => suma + pago.monto, 0));
+        const abonado = redondear(movimientos.reduce(
+          (suma, pago) => (pago.estado === 'Anulado' ? suma : suma + pago.monto),
+          0,
+        ));
         return {
           clave: `HIS:${codigo}`,
           cotizacionId: codigo,
@@ -192,7 +197,7 @@ router.get('/', async (req, res, next) => {
   try {
     const { rows } = await pool.query(
       `SELECT codigo, cotizacion_referencia, monto, fecha, hora, metodo,
-              referencia, nota, cliente_nombre, documento, proyecto, monto_total
+              referencia, nota, estado, cliente_nombre, documento, proyecto, monto_total
        FROM pagos ORDER BY fecha DESC, hora DESC, id DESC`,
     );
     return res.json(rows.map(normalizarPago));
@@ -206,7 +211,8 @@ async function aprobarPorAbono(client, cotizacion) {
   if (!cotizacion || cotizacion.estado !== 'Pendiente') return null;
 
   const { rows: suma } = await client.query(
-    'SELECT COALESCE(SUM(monto), 0) AS abonado FROM pagos WHERE cotizacion_codigo = $1',
+    `SELECT COALESCE(SUM(monto) FILTER (WHERE estado = 'Activo'), 0) AS abonado
+     FROM pagos WHERE cotizacion_codigo = $1`,
     [cotizacion.codigo],
   );
   const abonado = redondear(suma[0].abonado);
@@ -301,7 +307,8 @@ router.post('/', async (req, res, next) => {
       return res.status(400).json({ mensaje: 'La cotización está rechazada y no admite abonos.' });
     }
     const { rows: sumaRows } = await client.query(
-      'SELECT COALESCE(SUM(monto), 0) AS abonado FROM pagos WHERE cotizacion_codigo = $1',
+      `SELECT COALESCE(SUM(monto) FILTER (WHERE estado = 'Activo'), 0) AS abonado
+       FROM pagos WHERE cotizacion_codigo = $1`,
       [cotizacion.codigo],
     );
     const monto = redondear(datos.monto);
@@ -349,6 +356,41 @@ router.post('/', async (req, res, next) => {
   }
 });
 
+// Anular conserva el registro del abono, pero deja de contar en el abonado y
+// el saldo de la cotización. No revierte la aprobación ni el inventario ya
+// descontado: el estado de la cuenta se recalcula con la suma de abonos activos.
+router.patch('/:codigo/anular', async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `SELECT id, codigo, estado FROM pagos WHERE codigo = $1 FOR UPDATE`,
+      [req.params.codigo],
+    );
+    const pago = rows[0];
+    if (!pago) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ mensaje: 'Abono no encontrado.' });
+    }
+    if (pago.estado === 'Anulado') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ mensaje: 'El abono ya está anulado.' });
+    }
+    await client.query(
+      `UPDATE pagos SET estado = 'Anulado' WHERE id = $1`,
+      [pago.id],
+    );
+    const anulado = await obtenerPago(client, req.params.codigo);
+    await client.query('COMMIT');
+    return res.json(anulado);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    return next(error);
+  } finally {
+    client.release();
+  }
+});
+
 router.put('/:codigo', async (req, res, next) => {
   const datos = req.body || {};
   const errores = validarPago(datos);
@@ -366,6 +408,10 @@ router.put('/:codigo', async (req, res, next) => {
       await client.query('ROLLBACK');
       return res.status(404).json({ mensaje: 'Abono no encontrado.' });
     }
+    if (pagoExistente.estado === 'Anulado') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ mensaje: 'El abono está anulado y no se puede editar.' });
+    }
     let cotizacionVinculada = null;
     if (pagoExistente.cotizacion_codigo) {
       const { rows: filaCotizacion } = await client.query(
@@ -375,7 +421,7 @@ router.put('/:codigo', async (req, res, next) => {
       cotizacionVinculada = filaCotizacion[0] || null;
     }
     const { rows: sumaRows } = await client.query(
-      `SELECT COALESCE(SUM(monto), 0) AS otros
+      `SELECT COALESCE(SUM(monto) FILTER (WHERE estado = 'Activo'), 0) AS otros
        FROM pagos
        WHERE cotizacion_referencia = $1 AND id <> $2`,
       [pagoExistente.cotizacion_referencia, pagoExistente.id],

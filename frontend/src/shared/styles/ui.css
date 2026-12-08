@@ -1457,6 +1457,11 @@
   flex: 1;
 }
 
+/* Detalle compacto: el contenido completo se ve de una vez, sin scroll interno. */
+.mca-modal--sin-scroll .mca-modal__body {
+  overflow: visible;
+}
+
 .mca-modal__body::-webkit-scrollbar {
   width: 10px;
 }
@@ -2167,7 +2172,9 @@
   transition: opacity 0.18s ease;
   animation: mca-pista-latido 2.6s ease-in-out infinite;
   z-index: 5;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
+  font: inherit;
 }
 
 .mca-sidebar__pista svg {
@@ -2200,9 +2207,13 @@
   }
 }
 
-.mca-sidebar:hover .mca-sidebar__pista,
-.mca-sidebar:focus-within .mca-sidebar__pista {
-  opacity: 0;
+/* El menú se abre y se cierra solo con el botón de la pestaña amarilla. */
+.mca-sidebar.is-expanded .mca-sidebar__pista {
+  animation: none;
+}
+
+.mca-sidebar.is-expanded .mca-sidebar__pista svg {
+  transform: rotate(180deg);
 }
 
 /* ---------- Lista de roles con casillas (un usuario con varios roles) ---------- */
@@ -2284,8 +2295,7 @@
   outline: none;
 }
 
-.mca-sidebar:hover,
-.mca-sidebar:focus-within {
+.mca-sidebar.is-expanded {
   width: 270px;
   min-width: 270px;
   padding: 24px 16px;
@@ -2339,19 +2349,16 @@
 }
 
 
-.mca-sidebar:hover .mca-sidebar__brand,
-.mca-sidebar:focus-within .mca-sidebar__brand {
+.mca-sidebar.is-expanded .mca-sidebar__brand {
   align-items: flex-start;
   padding: 0 2px;
 }
 
-.mca-sidebar:hover .mca-sidebar__brand-marca,
-.mca-sidebar:focus-within .mca-sidebar__brand-marca {
+.mca-sidebar.is-expanded .mca-sidebar__brand-marca {
   justify-content: flex-start;
 }
 
-.mca-sidebar:hover .mca-sidebar__brand-corto,
-.mca-sidebar:focus-within .mca-sidebar__brand-corto {
+.mca-sidebar.is-expanded .mca-sidebar__brand-corto {
   max-height: 0;
   opacity: 0;
 }
@@ -2393,8 +2400,7 @@
   transition: max-width 0.22s ease, opacity 0.14s ease;
 }
 
-.mca-sidebar:hover .mca-sidebar__label,
-.mca-sidebar:focus-within .mca-sidebar__label {
+.mca-sidebar.is-expanded .mca-sidebar__label {
   max-width: 230px;
   opacity: 1;
 }
@@ -2425,8 +2431,7 @@
   flex: 0 0 auto;
 }
 
-.mca-sidebar:hover .mca-sidebar__licenses,
-.mca-sidebar:focus-within .mca-sidebar__licenses {
+.mca-sidebar.is-expanded .mca-sidebar__licenses {
   justify-content: flex-start;
 }
 
@@ -2672,21 +2677,18 @@
 }
 
 @media (max-width: 900px) {
-  /* En pantallas estrechas la barra se queda siempre en modo iconos: no se despliega
-     con el cursor para que ningún listado se encoja ni quede tapado. */
-  .mca-sidebar,
-  .mca-sidebar:hover,
-  .mca-sidebar:focus-within {
+  /* En pantallas estrechas la barra nace en modo iconos; el usuario la
+     abre con la pestaña amarilla cuando la necesite. */
+  .mca-sidebar {
     width: 64px;
     min-width: 64px;
     padding: 12px 6px;
   }
 
-  /* Sin despliegue la pista de "Menú" no aplica: se oculta para no confundir. */
-  .mca-sidebar__pista,
-  .mca-sidebar:hover .mca-sidebar__pista,
-  .mca-sidebar:focus-within .mca-sidebar__pista {
-    display: none;
+  .mca-sidebar.is-expanded {
+    width: 220px;
+    min-width: 220px;
+    padding: 12px 10px;
   }
 
   .mca-topbar {

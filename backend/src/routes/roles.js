@@ -85,10 +85,22 @@ function validar(datos) {
       || datos.plataformas.some((item) => !plataformasValidas.includes(item)))) {
     errores.push('plataformas debe contener Web o Móvil.');
   }
-  if (datos.permisos != null && !normalizarPermisos(datos.permisos)) {
+  const permisosNormalizados = normalizarPermisos(datos.permisos);
+  if (datos.permisos == null || !permisosNormalizados) {
     errores.push('permisos contiene módulos o acciones no permitidos.');
+  } else if (!Object.values(permisosNormalizados).some((acciones) => acciones.length > 0)) {
+    // Todo rol debe tener al menos un permiso: evita cuentas sin nada que ver.
+    errores.push('Selecciona al menos un permiso para el rol.');
   }
   return errores;
+}
+
+// El rol Administrador conserva siempre el acceso total: nadie puede
+// quitarle permisos de edición a la cuenta maestra del sistema.
+function permisosAdministrador() {
+  return Object.fromEntries(
+    modulosValidos.map((modulo) => [modulo, [...accionesValidas]]),
+  );
 }
 
 router.get('/', async (req, res, next) => {
@@ -164,6 +176,9 @@ router.put('/:id', async (req, res, next) => {
       await client.query('ROLLBACK');
       return res.status(400).json({ mensaje: 'El rol Administrador debe permanecer activo.' });
     }
+    const permisosFinales = actuales[0].nombre === 'Administrador'
+      ? permisosAdministrador()
+      : normalizarPermisos(datos.permisos || {});
     if (datos.estado === 'Inactivo') {
       const total = await contarUsuariosConRol(client, req.params.id);
       if (total > 0) {
@@ -183,7 +198,7 @@ router.put('/:id', async (req, res, next) => {
         datos.descripcion || '',
         datos.plataformas || ['Web'],
         datos.estado || 'Activo',
-        JSON.stringify(normalizarPermisos(datos.permisos || {})),
+        JSON.stringify(permisosFinales),
         req.params.id,
       ],
     );

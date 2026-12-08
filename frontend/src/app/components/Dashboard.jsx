@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 import {
   CalendarPlus,
+  ChevronsLeft,
   ChevronsRight,
   ClipboardCheck,
   Coins,
@@ -12,6 +13,7 @@ import {
   PackageOpen,
   Scale,
   Shield,
+  ShieldOff,
   Sun,
   UserRoundPlus,
   UsersRound,
@@ -47,6 +49,31 @@ const LICENCIAS_DEPENDENCIAS = [
   { nombre: 'PostgreSQL (motor de base de datos)', licencia: 'PostgreSQL License', url: 'https://www.postgresql.org/about/licence/' },
 ];
 
+// Orden de los módulos: sirve para ubicar al usuario en la primera vista
+// que su rol sí puede ver cuando la sección guardada no le corresponde.
+const ORDEN_SECCIONES = [
+  { id: 'panel', permiso: 'panel' },
+  { id: 'clientes', permiso: 'clientes' },
+  { id: 'terceros', permiso: 'terceros' },
+  { id: 'materiales', permiso: 'materiales' },
+  { id: 'servicios', permiso: 'servicios' },
+  { id: 'Cotizacion', permiso: 'cotizaciones' },
+  { id: 'AbonosVentas', permiso: 'abonos' },
+  { id: 'programacion', permiso: 'agenda' },
+  { id: 'ordenes', permiso: 'ordenes' },
+  { id: 'usuarios', permiso: 'usuarios' },
+  { id: 'roles', permiso: 'roles' },
+];
+
+function primeraSeccionPermitida(usuario) {
+  const permisos = usuario?.permisos || null;
+  if (!permisos || usuario?.rol === 'Administrador') return 'panel';
+  const permitida = ORDEN_SECCIONES.find(
+    (seccion) => (permisos[seccion.permiso] || []).includes('ver'),
+  );
+  return permitida?.id || 'panel';
+}
+
 function leerTokenParametro(nombre) {
   const params = new URLSearchParams(window.location.search);
   const token = params.get(nombre) || '';
@@ -69,6 +96,7 @@ export function Dashboard() {
   const autenticado = Boolean(sesion?.usuario);
 
   const [seccionActual, setSeccionActual] = useState('panel');
+  const [menuExpandido, setMenuExpandido] = useState(false);
   const [mostrandoSplash, setMostrandoSplash] = useState(false);
   const [mostrarLicencias, setMostrarLicencias] = useState(false);
   const { theme: tema, toggleTheme } = useContext(ThemeContext);
@@ -92,6 +120,8 @@ export function Dashboard() {
   const handleLogin = (nuevaSesion) => {
     setLocalSession(nuevaSesion);
     setSesion(nuevaSesion);
+    // La sesión arranca en la primera vista que el rol del usuario permite ver.
+    setSeccionActual(primeraSeccionPermitida(nuevaSesion?.usuario));
     setMostrandoSplash(true);
   };
 
@@ -114,37 +144,52 @@ export function Dashboard() {
     return <SplashScreen />;
   }
 
+  // RBAC: el sidebar muestra únicamente los módulos con permiso de "ver" del rol.
+  // Si la sesión aún no trae permisos (sesiones antiguas), no se oculta nada.
+  const permisosSesion = sesion?.usuario?.permisos || null;
+  const puedeVer = (modulo) => (
+    sesion?.usuario?.rol === 'Administrador'
+    || !permisosSesion
+    || (permisosSesion[modulo] || []).includes('ver')
+  );
+
   // Agrupación del menú por categorías
   const menuGrupos = [
     {
       titulo: 'GENERAL',
       items: [
-        { id: 'panel', label: 'Panel de Control', icon: Gauge },
-        { id: 'clientes', label: 'Clientes', icon: UsersRound },
-        { id: 'terceros', label: 'Terceros', icon: Handshake },
+        { id: 'panel', label: 'Panel de Control', icon: Gauge, permiso: 'panel' },
+        { id: 'clientes', label: 'Clientes', icon: UsersRound, permiso: 'clientes' },
+        { id: 'terceros', label: 'Terceros', icon: Handshake, permiso: 'terceros' },
       ]
     },
     {
       titulo: 'OPERACIONES',
       items: [
-        { id: 'materiales', label: 'Materiales', icon: PackageOpen },
-        { id: 'servicios', label: 'Servicios', icon: Wrench },
-        { id: 'Cotizacion', label: 'Cotizaciones', icon: FileText },
-        { id: 'AbonosVentas', label: 'Abonos y Ventas', icon: Coins },
-        { id: 'programacion', label: 'Agenda', icon: CalendarPlus },
-        { id: 'ordenes', label: 'Órdenes de Servicio', icon: ClipboardCheck },
+        { id: 'materiales', label: 'Materiales', icon: PackageOpen, permiso: 'materiales' },
+        { id: 'servicios', label: 'Servicios', icon: Wrench, permiso: 'servicios' },
+        { id: 'Cotizacion', label: 'Cotizaciones', icon: FileText, permiso: 'cotizaciones' },
+        { id: 'AbonosVentas', label: 'Abonos y Ventas', icon: Coins, permiso: 'abonos' },
+        { id: 'programacion', label: 'Agenda', icon: CalendarPlus, permiso: 'agenda' },
+        { id: 'ordenes', label: 'Órdenes de Servicio', icon: ClipboardCheck, permiso: 'ordenes' },
       ]
     },
     {
       titulo: 'ADMINISTRACIÓN',
       items: [
-        { id: 'usuarios', label: 'Gestión Usuarios', icon: UserRoundPlus },
-        { id: 'roles', label: 'Roles', icon: Shield },
+        { id: 'usuarios', label: 'Gestión Usuarios', icon: UserRoundPlus, permiso: 'usuarios' },
+        { id: 'roles', label: 'Roles', icon: Shield, permiso: 'roles' },
 
        
       ]
     }
-  ];
+  ]
+    .map((grupo) => ({ ...grupo, items: grupo.items.filter((item) => puedeVer(item.permiso)) }))
+    .filter((grupo) => grupo.items.length > 0);
+
+  const seccionesPermitidas = new Set(
+    menuGrupos.flatMap((grupo) => grupo.items.map((item) => item.id)),
+  );
 
   return (
     <div style={{ display: 'flex', height: '100vh', width: '100vw', backgroundColor: 'var(--bg-main)', color: 'var(--text-main)', fontFamily: "'Inter', system-ui, -apple-system, sans-serif", overflow: 'hidden' }}>
@@ -199,8 +244,8 @@ export function Dashboard() {
         }
       `}</style>
 
-      {/* BARRA LATERAL: colapsada a iconos, se expande al pasar el cursor encima */}
-      <aside className="mca-sidebar" style={{ 
+      {/* BARRA LATERAL: el usuario la recoge o la expande con la pestaña amarilla */}
+      <aside className={`mca-sidebar ${menuExpandido ? 'is-expanded' : ''}`.trim()} style={{ 
         height: '100vh',
         backgroundColor: 'var(--bg-sidebar)', 
         borderRight: '1px solid var(--sidebar-border)', 
@@ -212,15 +257,20 @@ export function Dashboard() {
         overflow: 'visible',
         zIndex: 10
       }}
-        onMouseLeave={(event) => {
-          event.currentTarget.querySelector(':focus')?.blur();
-        }}
       >
-        {/* Pista: pestaña lateral que avisa que el menú se expande al pasar el cursor */}
-        <span className="mca-sidebar__pista" aria-hidden="true">
-          <ChevronsRight size={15} strokeWidth={2.8} />
+        {/* Pestaña lateral: abre o cierra el menú a voluntad del usuario */}
+        <button
+          type="button"
+          className="mca-sidebar__pista"
+          onClick={() => setMenuExpandido((actual) => !actual)}
+          title={menuExpandido ? 'Recoger el menú' : 'Expandir el menú'}
+          aria-label={menuExpandido ? 'Recoger el menú' : 'Expandir el menú'}
+        >
+          {menuExpandido
+            ? <ChevronsLeft size={15} strokeWidth={2.8} />
+            : <ChevronsRight size={15} strokeWidth={2.8} />}
           <span className="mca-sidebar__pista-texto">Menú</span>
-        </span>
+        </button>
         <div className="sidebar-scroll mca-sidebar__content">
           {/* Header del Logo */}
           <div className="mca-sidebar__brand">
@@ -365,17 +415,44 @@ export function Dashboard() {
           </div>
         </header>
         <main className="app-scroll" style={{ flex: 1, minHeight: 0, minWidth: 0, backgroundColor: 'var(--bg-main)', overflowY: 'auto', overscrollBehaviorY: 'auto', width: '100%', boxSizing: 'border-box' }}>
-          {seccionActual === 'panel' && <PanelControl onNavegar={setSeccionActual} />}
-          {seccionActual === 'clientes' && <Clientes usuario={sesion?.usuario} />}
-          {seccionActual === 'terceros' && <GestionTerceros usuario={sesion?.usuario} />}
-          {seccionActual === 'materiales' && <Materiales />}
-          {seccionActual === 'servicios' && <CatalogoServicios />}
-          {seccionActual === 'Cotizacion' && <Cotizacion />}
-          {seccionActual === 'AbonosVentas' && <AbonosVentas />}
-          {seccionActual === 'programacion' && <ProgramacionActividades />}
-          {seccionActual === 'ordenes' && <OrdenesServicio usuario={sesion?.usuario} />}
-          {seccionActual === 'usuarios' && <GestionUsuarios usuario={sesion?.usuario} />}
-          {seccionActual === 'roles' && <GestionRolesPermisos />}
+          {!seccionesPermitidas.has(seccionActual) ? (
+            <div style={{
+              height: '100%',
+              display: 'grid',
+              placeItems: 'center',
+              padding: 24,
+              textAlign: 'center',
+            }}>
+              <div>
+                <ShieldOff size={40} strokeWidth={1.5} style={{ color: 'var(--accent-yellow)', marginBottom: 12 }} />
+                <h2 style={{ margin: '0 0 6px', fontSize: 18 }}>Sin acceso a este módulo</h2>
+                <p style={{ margin: '0 0 16px', color: 'var(--text-muted)', fontSize: 13, maxWidth: 420 }}>
+                  Tu rol no tiene permiso para ver esta vista. Usa el menú lateral para
+                  moverte entre los módulos autorizados.
+                </p>
+                <Button
+                  variant="primary"
+                  onClick={() => setSeccionActual(menuGrupos[0]?.items[0]?.id || 'panel')}
+                >
+                  Ir a un módulo permitido
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {seccionActual === 'panel' && <PanelControl onNavegar={setSeccionActual} permisos={sesion?.usuario?.permisos} />}
+              {seccionActual === 'clientes' && <Clientes usuario={sesion?.usuario} />}
+              {seccionActual === 'terceros' && <GestionTerceros usuario={sesion?.usuario} />}
+              {seccionActual === 'materiales' && <Materiales />}
+              {seccionActual === 'servicios' && <CatalogoServicios />}
+              {seccionActual === 'Cotizacion' && <Cotizacion />}
+              {seccionActual === 'AbonosVentas' && <AbonosVentas />}
+              {seccionActual === 'programacion' && <ProgramacionActividades />}
+              {seccionActual === 'ordenes' && <OrdenesServicio usuario={sesion?.usuario} />}
+              {seccionActual === 'usuarios' && <GestionUsuarios usuario={sesion?.usuario} />}
+              {seccionActual === 'roles' && <GestionRolesPermisos />}
+            </>
+          )}
         </main>
       </div>
 

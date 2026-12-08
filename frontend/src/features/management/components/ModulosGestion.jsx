@@ -9,7 +9,6 @@ import {
   Handshake,
   House,
   Mail,
-  MapPin,
   Phone,
   Plus,
   UsersRound,
@@ -44,8 +43,6 @@ import {
 } from '../../../shared/components/ui.jsx';
 import { formatearFecha } from '../../../shared/services/base.js';
 import {
-  TIPOS_PERSONA,
-  TIPOS_DOCUMENTO,
   TIPOS_PROPIEDAD,
   normalizarCliente,
 } from '../../../shared/services/clientesService.js';
@@ -105,7 +102,14 @@ const FORMULARIO_CLIENTE = (cliente = null) => {
   };
 };
 
+// Documentos válidos según el tipo de persona del tercero.
+const DOCUMENTOS_POR_PERSONA = {
+  Natural: ['Cédula', 'Cédula de extranjería', 'Pasaporte'],
+  'Jurídico': ['NIT'],
+};
+
 const FORMULARIO_TECNICO = (tecnico = null, rolMovilDefault = '') => ({
+  tipoPersona: tecnico?.tipoDocumento === 'NIT' ? 'Jurídico' : 'Natural',
   nombre: tecnico?.nombre || '',
   tipoDocumento: tecnico?.tipoDocumento || 'Cédula',
   documento: tecnico?.documento || '',
@@ -259,6 +263,52 @@ export function Clientes() {
       return siguiente;
     });
     setErrores((actuales) => ({ ...actuales, [campo]: undefined }));
+  };
+
+  // Valida cada campo al salir de él para que el mensaje aparezca de inmediato.
+  const validarCampoCliente = (campo, valor) => {
+    let mensaje;
+    if (campo === 'nombre' && !String(valor || '').trim()) {
+      mensaje = 'Escribe el nombre o razón social.';
+    }
+    if (campo === 'tipoDocumento' && !String(valor || '').trim()) {
+      mensaje = 'Selecciona el tipo de documento.';
+    }
+    if (campo === 'documento' && !String(valor || '').trim()) {
+      mensaje = 'Escribe el número del documento o NIT.';
+    }
+    if (campo === 'telefono' && !String(valor || '').trim()) {
+      mensaje = 'Escribe el número de la persona de contacto.';
+    }
+    if (campo === 'correo' && String(valor || '').trim()
+      && !CORREO_VALIDO.test(String(valor).trim())) {
+      mensaje = 'Ingresa un correo electrónico válido.';
+    }
+    setErrores((actuales) => ({ ...actuales, [campo]: mensaje }));
+  };
+
+  // Al salir del documento consulta si ese número ya tiene ficha en el sistema.
+  const verificarDocumentoCliente = async () => {
+    const documento = String(formulario?.documento || '').trim();
+    if (documento.length < 4) return;
+    try {
+      const resultado = await apiRequest(
+        `/usuarios/buscar-documento?documento=${encodeURIComponent(documento)}`,
+      );
+      if (resultado?.cliente && String(resultado.cliente.id) !== String(formulario.id)) {
+        setErrores((actuales) => ({
+          ...actuales,
+          documento: `El número de documento ya está registrado a nombre de ${resultado.cliente.nombre_razon_social}.`,
+        }));
+      } else if (resultado?.tercero && !formulario.esEmpleado) {
+        setErrores((actuales) => ({
+          ...actuales,
+          documento: `El número de documento ya está registrado como tercero: ${resultado.tercero.nombre_completo}.`,
+        }));
+      }
+    } catch {
+      // Sin conexión con la API se vuelve a validar al guardar.
+    }
   };
 
   // Cambiar entre Natural y Jurídico ajusta el documento, el nombre y la propiedad.
@@ -488,7 +538,7 @@ export function Clientes() {
             <SearchInput
               value={busqueda}
               onChange={setBusqueda}
-              placeholder="Buscar por nombre, documento, contacto, departamento o municipio..."
+              placeholder="Buscar por nombre, documento, teléfono o correo..."
             />
             <select
               className="mca-select"
@@ -509,12 +559,10 @@ export function Clientes() {
           <table className="mca-table">
             <thead>
               <tr>
-                <th>Tipo doc. / NIT</th>
-                <th>Razón social / Nombre</th>
-                <th>Tipo</th>
-                <th>Persona de contacto</th>
-                <th>Nº de contacto</th>
-                <th>Departamento / Municipio</th>
+                <th>Documento</th>
+                <th>Nombre</th>
+                <th>Teléfono</th>
+                <th>Correo</th>
                 <th>Estado</th>
                 <th className="mca-center">Acciones</th>
               </tr>
@@ -522,7 +570,7 @@ export function Clientes() {
             <tbody>
               {filtrados.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="mca-table__empty">
+                  <td colSpan={6} className="mca-table__empty">
                     <EmptyState
                       icon={UsersRound}
                       title="Sin clientes para mostrar"
@@ -540,22 +588,19 @@ export function Clientes() {
                   const Icono = ICONO_PROPIEDAD[cliente.tipoPropiedad] || Building2;
                   return (
                     <tr key={cliente.id} className={claseFilaEstado(cliente.estado, 'usuario')}>
-                      <td className="is-nowrap">
+                      <td className="is-nowrap" data-label="Documento">
                         <div>{cliente.tipoDocumento || '—'}</div>
                         <div className="mca-soft" style={{ fontSize: 10.5, marginTop: 2 }}>
                           {cliente.documento || '—'}
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Nombre">
                         <div className="mca-cell-title">
                           <div className="mca-cell-icon">
                             <Icono size={15} strokeWidth={1.9} />
                           </div>
                           <div>
                             <div className="is-primary">{cliente.nombre}</div>
-                            <div className="mca-soft" style={{ fontSize: 10.5, marginTop: 2 }}>
-                              {cliente.tipoCliente}
-                            </div>
                             {cliente.esEmpleado && (
                               <Badge tone="indigo" className="mca-badge--inline">Es empleado</Badge>
                             )}
@@ -565,38 +610,19 @@ export function Clientes() {
                           </div>
                         </div>
                       </td>
-                      <td>
-                        <Badge tone={cliente.tipoCliente === 'Natural' ? 'info' : 'indigo'}>
-                          {cliente.tipoCliente}
-                        </Badge>
-                        <div className="mca-soft" style={{ fontSize: 10.5, marginTop: 4 }}>
-                          {cliente.tipoPropiedad}
-                        </div>
-                      </td>
-                      <td>
-                        <div>{cliente.contacto || '—'}</div>
-                        {cliente.correo && (
-                          <div className="mca-soft" style={{ fontSize: 10.5, marginTop: 2 }}>
-                            {cliente.correo}
-                          </div>
-                        )}
-                      </td>
-                      <td className="is-nowrap">
+                      <td className="is-nowrap" data-label="Teléfono">
                         <div className="mca-row" style={{ gap: 6, flexWrap: 'nowrap' }}>
                           <Phone size={13} strokeWidth={1.9} className="mca-soft" />
                           <span>{cliente.telefono || '—'}</span>
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Correo">
                         <div className="mca-row" style={{ gap: 6, flexWrap: 'nowrap' }}>
-                          <MapPin size={13} strokeWidth={1.9} className="mca-soft" />
-                          <span>
-                            {cliente.departamento || '—'}
-                            {cliente.municipio ? ` · ${cliente.municipio}` : ''}
-                          </span>
+                          <Mail size={13} strokeWidth={1.9} className="mca-soft" />
+                          <span>{cliente.correo || '—'}</span>
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Estado">
                         <EstadoToggle
                           estado={cliente.estado}
                           estados={ESTADOS.usuario}
@@ -702,6 +728,10 @@ export function Clientes() {
                 className="mca-input"
                 value={formulario.documento}
                 onChange={(evento) => setCampo('documento', evento.target.value)}
+                onBlur={() => {
+                  validarCampoCliente('documento', formulario.documento);
+                  verificarDocumentoCliente();
+                }}
                 placeholder={formulario.tipoCliente === 'Jurídico' ? '900.123.456-7' : '1.020.304.050'}
                 autoFocus
               />
@@ -721,6 +751,7 @@ export function Clientes() {
                 className="mca-input"
                 value={formulario.nombre}
                 onChange={(evento) => setCampo('nombre', evento.target.value)}
+                onBlur={() => validarCampoCliente('nombre', formulario.nombre)}
                 placeholder={formulario.tipoCliente === 'Jurídico' ? 'Empresa S.A.S.' : 'Ana María Gómez'}
               />
             </Field>
@@ -842,6 +873,7 @@ export function Clientes() {
                 type="tel"
                 value={formulario.telefono}
                 onChange={(evento) => setCampo('telefono', evento.target.value)}
+                onBlur={() => validarCampoCliente('telefono', formulario.telefono)}
                 placeholder="310 555 0000"
               />
             </Field>
@@ -856,6 +888,7 @@ export function Clientes() {
                 type="email"
                 value={formulario.correo}
                 onChange={(evento) => setCampo('correo', evento.target.value)}
+                onBlur={() => validarCampoCliente('correo', formulario.correo)}
                 placeholder="contacto@empresa.com"
               />
             </Field>
@@ -1133,10 +1166,94 @@ export function GestionTerceros() {
     setErrores((actuales) => ({ ...actuales, [campo]: undefined }));
   };
 
+  // Natural ⇄ Jurídico: ajusta el documento y la etiqueta del nombre.
+  const elegirTipoPersona = (tipo) => {
+    setFormulario((actual) => ({
+      ...actual,
+      tipoPersona: tipo,
+      tipoDocumento: tipo === 'Jurídico' ? 'NIT'
+        : (actual.tipoDocumento === 'NIT' ? 'Cédula' : actual.tipoDocumento),
+    }));
+  };
+
+  // Valida cada campo al salir de él para que el mensaje aparezca de inmediato.
+  const validarCampoTercero = (campo, valor) => {
+    let mensaje;
+    if (campo === 'nombre' && !String(valor || '').trim()) {
+      mensaje = formulario.tipoPersona === 'Jurídico'
+        ? 'Escribe la razón social del tercero.'
+        : 'Escribe el nombre del tercero.';
+    }
+    if (campo === 'tipoDocumento' && !String(valor || '').trim()) {
+      mensaje = 'Selecciona el tipo de documento.';
+    }
+    if (campo === 'documento' && !String(valor || '').trim()) {
+      mensaje = 'Escribe el número del documento.';
+    }
+    if (campo === 'correo' && (!String(valor || '').trim()
+      || !CORREO_VALIDO.test(String(valor).trim()))) {
+      mensaje = 'Ingresa un correo electrónico válido para el acceso móvil.';
+    }
+    if (campo === 'usuario' && String(valor || '').trim()
+      && !/^[a-zA-Z0-9._-]{3,40}$/.test(String(valor).trim())) {
+      mensaje = 'El usuario móvil debe tener entre 3 y 40 caracteres (letras, números, punto, guion o guion bajo).';
+    }
+    if (campo === 'password' && String(valor || '').length > 0
+      && String(valor).length < 8) {
+      mensaje = 'La contraseña debe tener al menos 8 caracteres.';
+    }
+    setErrores((actuales) => ({ ...actuales, [campo]: mensaje }));
+  };
+
+  // Al salir del documento consulta si ya existe (tercero, cliente o usuario)
+  // y autocompleta los datos; si es un registro nuevo no se vincula a nadie.
+  const consultarDocumentoTecnico = async () => {
+    const documento = String(formulario?.documento || '').trim();
+    if (documento.length < 4) return;
+    try {
+      const resultado = await apiRequest(
+        `/usuarios/buscar-documento?documento=${encodeURIComponent(documento)}`,
+      );
+      const perfil = resultado?.tercero || resultado?.cliente || resultado?.usuario || null;
+      if (!perfil) return;
+      const datos = {
+        nombre: perfil.nombre_completo || perfil.nombre_razon_social || formulario.nombre,
+        tipoDocumento: perfil.tipo_documento || formulario.tipoDocumento,
+        documento: perfil.documento || perfil.documento_nit || formulario.documento,
+        telefono: perfil.telefono || formulario.telefono,
+        correo: perfil.correo_electronico || formulario.correo,
+        direccion: perfil.direccion || formulario.direccion,
+        municipio: perfil.municipio || formulario.municipio,
+        departamento: perfil.departamento || formulario.departamento,
+        tipoPersona: (perfil.tipo_documento || formulario.tipoDocumento) === 'NIT'
+          ? 'Jurídico'
+          : 'Natural',
+      };
+      const mismoTercero = resultado?.tercero
+        && String(resultado.tercero.id) === String(formulario.id);
+      setFormulario((actual) => ({ ...actual, ...datos, esCliente: actual.esCliente }));
+      if (mismoTercero) {
+        setErrores((actuales) => ({ ...actuales, documento: undefined }));
+        notify('info', 'Documento encontrado', `Datos del tercero ${datos.nombre} autocompletados.`);
+      } else {
+        setErrores((actuales) => ({
+          ...actuales,
+          documento: `El número de documento ya está registrado a nombre de ${datos.nombre}.`,
+        }));
+      }
+    } catch {
+      // Sin conexión con la API se vuelve a validar al guardar.
+    }
+  };
+
   const guardar = async (evento) => {
     evento.preventDefault();
     const nuevosErrores = {};
-    if (!formulario.nombre.trim()) nuevosErrores.nombre = 'Escribe el nombre del tercero.';
+    if (!formulario.nombre.trim()) {
+      nuevosErrores.nombre = formulario.tipoPersona === 'Jurídico'
+        ? 'Escribe la razón social del tercero.'
+        : 'Escribe el nombre del tercero.';
+    }
     if (!formulario.tipoDocumento.trim()) nuevosErrores.tipoDocumento = 'Selecciona el tipo de documento.';
     if (!formulario.documento.trim()) nuevosErrores.documento = 'Escribe el número del documento.';
     if (!formulario.correo.trim() || !CORREO_VALIDO.test(formulario.correo.trim())) {
@@ -1545,17 +1662,47 @@ export function GestionTerceros() {
         {formulario && (
           <form id="form-tercero" className="mca-form-grid" onSubmit={guardar} noValidate>
             <Field
+              label="Tipo de persona"
+              required
+              full
+              hint="Persona natural se identifica con cédula; persona jurídica solo con NIT."
+              tooltip="El formulario adapta sus campos según el tipo seleccionado."
+            >
+              <div className="mca-segmented">
+                <button
+                  type="button"
+                  className={formulario.tipoPersona === 'Natural' ? 'is-active' : ''}
+                  onClick={() => elegirTipoPersona('Natural')}
+                >
+                  Persona natural
+                </button>
+                <button
+                  type="button"
+                  className={formulario.tipoPersona === 'Jurídico' ? 'is-active' : ''}
+                  onClick={() => elegirTipoPersona('Jurídico')}
+                >
+                  Persona jurídica
+                </button>
+              </div>
+            </Field>
+
+            <Field
               label="Tipo de documento"
               required
               error={errores.tipoDocumento}
-              tooltip="Identificación tributaria del tercero: C.C., C.E., T.I.T. o NIT."
+              tooltip={
+                formulario.tipoPersona === 'Jurídico'
+                  ? 'Las personas jurídicas se identifican con su NIT.'
+                  : 'Documento personal: cédula, cédula de extranjería o pasaporte.'
+              }
             >
               <select
                 className="mca-select"
                 value={formulario.tipoDocumento}
                 onChange={(evento) => setCampo('tipoDocumento', evento.target.value)}
+                onBlur={() => validarCampoTercero('tipoDocumento', formulario.tipoDocumento)}
               >
-                {TIPOS_DOCUMENTO.map((tipo) => (
+                {DOCUMENTOS_POR_PERSONA[formulario.tipoPersona].map((tipo) => (
                   <option key={tipo} value={tipo}>
                     {tipo}
                   </option>
@@ -1567,27 +1714,37 @@ export function GestionTerceros() {
               label="Número de documento"
               required
               error={errores.documento}
+              hint="Al salir del campo se consulta si el documento ya existe y se autocompletan los datos."
               tooltip="Número único de identificación del tercero; no puede repetirse."
             >
               <input
                 className="mca-input"
                 value={formulario.documento}
                 onChange={(evento) => setCampo('documento', evento.target.value)}
-                placeholder="71.555.000"
+                onBlur={() => {
+                  validarCampoTercero('documento', formulario.documento);
+                  consultarDocumentoTecnico();
+                }}
+                placeholder={formulario.tipoPersona === 'Jurídico' ? '900.123.456-7' : '71.555.000'}
               />
             </Field>
 
             <Field
-              label="Razón social / Nombre del tercero"
+              label={formulario.tipoPersona === 'Jurídico' ? 'Razón social' : 'Nombre completo'}
               required
               error={errores.nombre}
-              tooltip="Nombre o razón social tal como aparece en el documento de identidad."
+              tooltip={
+                formulario.tipoPersona === 'Jurídico'
+                  ? 'Razón social tal como aparece en el RUT.'
+                  : 'Nombre completo tal como aparece en el documento de identidad.'
+              }
             >
               <input
                 className="mca-input"
                 value={formulario.nombre}
                 onChange={(evento) => setCampo('nombre', evento.target.value)}
-                placeholder="Nombre completo"
+                onBlur={() => validarCampoTercero('nombre', formulario.nombre)}
+                placeholder={formulario.tipoPersona === 'Jurídico' ? 'Empresa S.A.S.' : 'Nombre completo'}
                 autoFocus
               />
             </Field>
@@ -1617,6 +1774,7 @@ export function GestionTerceros() {
                 type="email"
                 value={formulario.correo}
                 onChange={(evento) => setCampo('correo', evento.target.value)}
+                onBlur={() => validarCampoTercero('correo', formulario.correo)}
                 placeholder="tecnico@electricosmca.com"
               />
             </Field>
@@ -1633,6 +1791,7 @@ export function GestionTerceros() {
                 className="mca-input"
                 value={formulario.usuario}
                 onChange={(evento) => setCampo('usuario', evento.target.value)}
+                onBlur={() => validarCampoTercero('usuario', formulario.usuario)}
                 placeholder={usuarioSugeridoTecnico(formulario.nombre) || 'usuario.tecnico'}
               />
             </Field>
@@ -1669,6 +1828,7 @@ export function GestionTerceros() {
                 autoComplete="new-password"
                 value={formulario.password}
                 onChange={(evento) => setCampo('password', evento.target.value)}
+                onBlur={() => validarCampoTercero('password', formulario.password)}
                 placeholder={formulario.tieneUsuario
                   ? 'Dejar vacía para conservarla'
                   : 'Vacía = número de documento · mínimo 8 caracteres'}
@@ -2276,6 +2436,14 @@ export function OrdenesServicio() {
       const indiceActual = estados.findIndex((estado) => String(estado.id) === String(orden.estadoId));
       const siguienteEstado = estados[(indiceActual + 1) % estados.length];
       if (!siguienteEstado) throw new Error('No hay estados de órdenes configurados en la API.');
+      if (siguienteEstado.nombre === 'Finalizada' && !orden.servicioId) {
+        notify(
+          'warning',
+          'No se puede finalizar',
+          `${orden.codigo} no tiene un servicio asociado. Asigna un servicio antes de finalizarla.`,
+        );
+        return;
+      }
       const resultado = await apiRequest(`/ordenes-servicio/${orden.id}/estado`, {
         method: 'PATCH',
         body: { estado_id: siguienteEstado.id },

@@ -171,7 +171,7 @@ router.post('/login', async (req, res, next) => {
               u.password_hash,
               u.estado, u.verificado, u.rol_id, u.tercero_id,
               COALESCE(u.genero, 'Prefiere no decirlo') AS genero,
-              r.nombre AS rol, r.plataformas,
+              r.nombre AS rol, r.plataformas, r.permisos,
               COALESCE(p.nombre_completo, t.nombre_completo) AS tecnico_nombre
        FROM usuarios u
        JOIN roles r ON r.id = u.rol_id
@@ -202,17 +202,30 @@ router.post('/login', async (req, res, next) => {
     }
 
     // Roles adicionales (migración 008). Si la tabla aún no existe, se usa el principal.
+    // Los permisos de todos los roles activos se fusionan: cada módulo conserva la
+    // unión de acciones para que el sidebar y las vistas filtren solo lo autorizado.
     let roles = [cuenta.rol];
+    const permisosPorRol = [cuenta.permisos];
     try {
       const { rows } = await pool.query(
-        `SELECT r.nombre FROM usuarios_roles ur
+        `SELECT r.nombre, r.permisos FROM usuarios_roles ur
          JOIN roles r ON r.id = ur.rol_id
-         WHERE ur.usuario_id = $1`,
+         WHERE ur.usuario_id = $1 AND r.estado = 'Activo'`,
         [cuenta.id],
       );
       roles = [...new Set([cuenta.rol, ...rows.map((fila) => fila.nombre)])].filter(Boolean);
+      permisosPorRol.push(...rows.map((fila) => fila.permisos));
     } catch {
       roles = [cuenta.rol];
+    }
+
+    const permisos = {};
+    for (const bloque of permisosPorRol) {
+      if (!bloque || typeof bloque !== 'object' || Array.isArray(bloque)) continue;
+      for (const [modulo, acciones] of Object.entries(bloque)) {
+        if (!Array.isArray(acciones)) continue;
+        permisos[modulo] = [...new Set([...(permisos[modulo] || []), ...acciones])];
+      }
     }
 
     const token = jwt.sign(
@@ -237,6 +250,7 @@ router.post('/login', async (req, res, next) => {
         correo: cuenta.correo_electronico || null,
         rol: cuenta.rol,
         roles,
+        permisos,
         genero: cuenta.genero,
         tipoCuenta: 'usuario',
         terceroId: cuenta.tercero_id || null,

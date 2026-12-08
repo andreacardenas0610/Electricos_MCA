@@ -56,6 +56,64 @@ function PlataformaIcono({ plataforma }) {
   return plataforma === 'Móvil' ? <Smartphone size={14} /> : <Globe size={14} />;
 }
 
+// Matriz módulo × acción: se usa tanto en el formulario del rol como en el panel.
+function MatrizPermisos({ permisos, onAlternarPermiso, onAlternarModulo, disabled = false }) {
+  return (
+    <div className="mca-table-wrap">
+      <table className="mca-table mca-table--permissions">
+        <thead>
+          <tr>
+            <th>Módulo</th>
+            {ACCIONES_PERMISO.map((accion) => (
+              <th key={accion.id} style={{ textAlign: 'center', width: 88 }}>{accion.nombre}</th>
+            ))}
+            <th style={{ textAlign: 'right', width: 110 }}>Todos</th>
+          </tr>
+        </thead>
+        <tbody>
+          {MODULOS_PERMISO.map((modulo) => {
+            const acciones = permisos[modulo.id] || [];
+            const todos = ACCIONES_PERMISO.every((accion) => acciones.includes(accion.id));
+            return (
+              <tr key={modulo.id}>
+                <td>
+                  <strong>{modulo.nombre}</strong>
+                  <span className="mca-muted" style={{ display: 'block', fontSize: 11 }}>
+                    {acciones.length} de {ACCIONES_PERMISO.length} acciones
+                  </span>
+                </td>
+                {ACCIONES_PERMISO.map((accion) => (
+                  <td key={accion.id} style={{ textAlign: 'center' }}>
+                    <input
+                      type="checkbox"
+                      checked={acciones.includes(accion.id)}
+                      onChange={() => onAlternarPermiso(modulo.id, accion.id)}
+                      disabled={disabled}
+                      aria-label={`${accion.nombre} ${modulo.nombre}`}
+                      style={{
+                        width: 16,
+                        height: 16,
+                        accentColor: 'var(--accent-yellow)',
+                        cursor: disabled ? 'not-allowed' : 'pointer',
+                        opacity: disabled ? 0.55 : 1,
+                      }}
+                    />
+                  </td>
+                ))}
+                <td style={{ textAlign: 'right' }}>
+                  <Button size="sm" variant="ghost" type="button" disabled={disabled} onClick={() => onAlternarModulo(modulo.id)}>
+                    {todos ? 'Quitar todos' : 'Dar todos'}
+                  </Button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function GestionRolesPermisos() {
   const {
     data: datos,
@@ -154,6 +212,28 @@ export function GestionRolesPermisos() {
     });
   };
 
+  // Permisos dentro del formulario de crear/editar rol.
+  const alternarPermisoFormulario = (modulo, accion) => {
+    setFormulario((actual) => {
+      const acciones = actual.permisos[modulo] || [];
+      const siguientes = acciones.includes(accion)
+        ? acciones.filter((item) => item !== accion)
+        : [...acciones, accion];
+      return { ...actual, permisos: { ...actual.permisos, [modulo]: siguientes } };
+    });
+    setErrores((actuales) => ({ ...actuales, permisos: undefined }));
+  };
+
+  const alternarModuloFormulario = (modulo) => {
+    setFormulario((actual) => {
+      const acciones = actual.permisos[modulo] || [];
+      const todos = ACCIONES_PERMISO.every((accion) => acciones.includes(accion.id));
+      const siguientes = todos ? [] : ACCIONES_PERMISO.map((accion) => accion.id);
+      return { ...actual, permisos: { ...actual.permisos, [modulo]: siguientes } };
+    });
+    setErrores((actuales) => ({ ...actuales, permisos: undefined }));
+  };
+
   const guardar = async (evento) => {
     evento.preventDefault();
     const nuevosErrores = {};
@@ -164,6 +244,13 @@ export function GestionRolesPermisos() {
     ));
     if (formulario.nombre.trim() && duplicado) {
       nuevosErrores.nombre = 'Ya existe un rol con ese nombre.';
+    }
+    const totalPermisos = Object.values(formulario.permisos || {}).reduce(
+      (total, acciones) => total + (Array.isArray(acciones) ? acciones.length : 0),
+      0,
+    );
+    if (!totalPermisos) {
+      nuevosErrores.permisos = 'Selecciona al menos un permiso para el rol.';
     }
     if (Object.keys(nuevosErrores).length) {
       setErrores(nuevosErrores);
@@ -362,7 +449,7 @@ export function GestionRolesPermisos() {
                       {activo && <Badge tone="yellow">Seleccionado</Badge>}
                     </div>
                     <div className="mca-list__meta">
-                      {rol.codigo} · {conteoUsuarios[rol.nombre] || 0} usuarios
+                      {rol.codigo}
                     </div>
                   </div>
                   <Badge tone={rol.estado === 'Activo' ? 'success' : 'danger'}>
@@ -428,58 +515,25 @@ export function GestionRolesPermisos() {
                 </p>
               )}
 
-              <div className="mca-table-wrap">
-                <table className="mca-table mca-table--permissions">
-                  <thead>
-                    <tr>
-                      <th>Módulo</th>
-                      {ACCIONES_PERMISO.map((accion) => (
-                        <th key={accion.id} style={{ textAlign: 'center', width: 92 }}>
-                          {accion.nombre}
-                        </th>
-                      ))}
-                      <th style={{ textAlign: 'right', width: 110 }}>Todos</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {MODULOS_PERMISO.map((modulo) => {
-                      const acciones = permisosVista[modulo.id] || [];
-                      const todos = ACCIONES_PERMISO.every((accion) => acciones.includes(accion.id));
-                      return (
-                        <tr key={modulo.id}>
-                          <td>
-                            <strong>{modulo.nombre}</strong>
-                            <span className="mca-muted" style={{ display: 'block', fontSize: 11 }}>
-                              {acciones.length} de {ACCIONES_PERMISO.length} acciones
-                            </span>
-                          </td>
-                          {ACCIONES_PERMISO.map((accion) => (
-                            <td key={accion.id} style={{ textAlign: 'center' }}>
-                              <input
-                                type="checkbox"
-                                checked={acciones.includes(accion.id)}
-                                onChange={() => alternarPermiso(modulo.id, accion.id)}
-                                aria-label={`${accion.nombre} ${modulo.nombre}`}
-                                style={{
-                                  width: 16,
-                                  height: 16,
-                                  accentColor: 'var(--accent-yellow)',
-                                  cursor: 'pointer',
-                                }}
-                              />
-                            </td>
-                          ))}
-                          <td style={{ textAlign: 'right' }}>
-                            <Button size="sm" variant="ghost" onClick={() => alternarModulo(modulo.id)}>
-                              {todos ? 'Quitar todos' : 'Dar todos'}
-                            </Button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              {rolActivo.nombre === 'Administrador' && (
+                <div className="mca-notice is-warning" style={{ marginBottom: 16 }}>
+                  <ShieldCheck size={16} strokeWidth={2} />
+                  <div>
+                    <strong>Rol protegido</strong>
+                    <p style={{ margin: '4px 0 0' }}>
+                      El rol Administrador conserva siempre el acceso total: sus permisos
+                      no se pueden modificar.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <MatrizPermisos
+                permisos={permisosVista}
+                onAlternarPermiso={alternarPermiso}
+                onAlternarModulo={alternarModulo}
+                disabled={rolActivo.nombre === 'Administrador'}
+              />
 
               <div className="mca-row" style={{ marginTop: 16, gap: 8, alignItems: 'center' }}>
                 <span className="mca-muted" style={{ fontSize: 12, marginRight: 'auto' }}>
@@ -554,8 +608,9 @@ export function GestionRolesPermisos() {
         open={Boolean(formulario)}
         onClose={cerrarFormulario}
         title={formulario?.id ? 'Editar rol' : 'Nuevo rol'}
-        subtitle="El código se genera automáticamente y los permisos se configuran en la matriz."
+        subtitle="Define el nombre, las plataformas y los permisos del rol antes de guardar."
         icon={ShieldCheck}
+        size="xl"
         footer={
           <Button variant="primary" type="submit" form="form-rol">
             {formulario?.id ? 'Guardar cambios' : 'Crear rol'}
@@ -624,6 +679,23 @@ export function GestionRolesPermisos() {
                 <option value="Activo">Activo</option>
                 <option value="Inactivo">Inactivo</option>
               </select>
+            </Field>
+            <Field
+              label="Permisos"
+              required
+              full
+              error={errores.permisos}
+              hint={formulario.nombre.trim() === 'Administrador'
+                ? 'El rol Administrador conserva siempre el acceso total.'
+                : 'Marca lo que este rol puede ver y hacer en cada módulo. Debe quedar al menos uno.'}
+              tooltip="La matriz aplica a todas las plataformas del rol. Sin permisos el rol no se puede guardar."
+            >
+              <MatrizPermisos
+                permisos={formulario.permisos}
+                onAlternarPermiso={alternarPermisoFormulario}
+                onAlternarModulo={alternarModuloFormulario}
+                disabled={formulario.nombre.trim() === 'Administrador'}
+              />
             </Field>
           </form>
         )}

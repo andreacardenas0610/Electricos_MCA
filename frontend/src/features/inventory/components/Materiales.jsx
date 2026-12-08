@@ -157,6 +157,54 @@ export function Materiales() {
     setErrores({});
   };
 
+  // Compara el nombre sin tildes ni mayúsculas para detectar repetidos al instante.
+  const normalizarNombre = (valor) => String(valor || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+  // En tiempo real, al salir del campo nombre, avisa si el material ya existe.
+  const verificarNombreMaterial = () => {
+    const nombre = String(formulario.nombre || '').trim();
+    if (!nombre) return;
+    const repetido = materiales.find(
+      (material) => normalizarNombre(material.nombre) === normalizarNombre(nombre)
+        && (!materialEditando || String(material.id) !== String(materialEditando.id)),
+    );
+    setErrores((actuales) => ({
+      ...actuales,
+      nombre: repetido
+        ? `Ya existe un material con este nombre: ${repetido.nombre} (${repetido.id}).`
+        : undefined,
+    }));
+  };
+
+  const validarCampoMaterial = (campo, valor) => {
+    let mensaje;
+    if (campo === 'nombre' && !String(valor || '').trim()) {
+      mensaje = 'Escribe el nombre del material.';
+    }
+    if (campo === 'cantidad' && (String(valor || '').trim() === ''
+      || !Number.isFinite(Number(valor)) || Number(valor) < 0)) {
+      mensaje = 'Ingresa una cantidad válida.';
+    }
+    if (campo === 'stockMinimo' && String(valor || '').trim() !== ''
+      && (!Number.isFinite(Number(valor)) || Number(valor) < 0)) {
+      mensaje = 'Ingresa un stock mínimo válido.';
+    }
+    if (campo === 'stockMedio' && String(valor || '').trim() !== ''
+      && (!Number.isFinite(Number(valor)) || Number(valor) < 0)) {
+      mensaje = 'Ingresa un stock máximo válido.';
+    }
+    if (campo === 'precioUnitario' && String(valor || '').trim() === '') {
+      mensaje = 'El precio unitario es obligatorio: escribe su valor en pesos.';
+    } else if (campo === 'precioUnitario' && (!Number.isFinite(Number(valor)) || Number(valor) < 0)) {
+      mensaje = 'El precio unitario debe ser un número válido mayor o igual a 0.';
+    }
+    setErrores((actuales) => ({ ...actuales, [campo]: mensaje }));
+  };
+
   const handleGuardar = async (event) => {
     event.preventDefault();
 
@@ -175,14 +223,16 @@ export function Materiales() {
       nuevosErrores.stockMinimo = 'Ingresa un stock mínimo válido.';
     }
     if (formulario.stockMedio !== '' && (!Number.isFinite(medio) || medio < 0)) {
-      nuevosErrores.stockMedio = 'Ingresa un stock medio válido.';
+      nuevosErrores.stockMedio = 'Ingresa un stock máximo válido.';
     }
-    // El parámetro medio es el límite del buen stock: debe quedar por encima del mínimo.
+    // El parámetro máximo es el límite del buen stock: debe quedar por encima del mínimo.
     if (Number.isFinite(minimo) && Number.isFinite(medio) && medio > 0 && medio < minimo) {
-      nuevosErrores.stockMedio = 'El stock medio debe ser mayor que el stock mínimo.';
+      nuevosErrores.stockMedio = 'El stock máximo debe ser mayor que el stock mínimo.';
     }
-    if (formulario.precioUnitario !== '' && (!Number.isFinite(precio) || precio < 0)) {
-      nuevosErrores.precioUnitario = 'Ingresa un precio válido.';
+    if (String(formulario.precioUnitario).trim() === '') {
+      nuevosErrores.precioUnitario = 'El precio unitario es obligatorio: escribe su valor en pesos.';
+    } else if (!Number.isFinite(precio) || precio < 0) {
+      nuevosErrores.precioUnitario = 'El precio unitario debe ser un número válido mayor o igual a 0.';
     }
 
     if (Object.keys(nuevosErrores).length > 0) {
@@ -506,7 +556,7 @@ export function Materiales() {
                       {/* La alerta ahora es el color de la fila completa, no una pastilla roja. */}
                       <div className="is-primary">{material.estado}</div>
                       <div className="mca-soft" style={{ fontSize: 10.5, marginTop: 2 }}>
-                        mín. {material.stockMinimo} · medio {material.stockMedio}
+                        mín. {material.stockMinimo} · máx. {material.stockMedio}
                       </div>
                     </td>
                     <td>
@@ -577,6 +627,10 @@ export function Materiales() {
                   setFormulario((actual) => ({ ...actual, nombre: event.target.value }));
                   setErrores((actual) => ({ ...actual, nombre: '' }));
                 }}
+                onBlur={() => {
+                  validarCampoMaterial('nombre', formulario.nombre);
+                  verificarNombreMaterial();
+                }}
               />
             </Field>
 
@@ -646,6 +700,7 @@ export function Materiales() {
                   setFormulario((actual) => ({ ...actual, cantidad: event.target.value }));
                   setErrores((actual) => ({ ...actual, cantidad: '' }));
                 }}
+                onBlur={() => validarCampoMaterial('cantidad', formulario.cantidad)}
               />
             </Field>
 
@@ -666,14 +721,15 @@ export function Materiales() {
                   setFormulario((actual) => ({ ...actual, stockMinimo: event.target.value }));
                   setErrores((actual) => ({ ...actual, stockMinimo: '' }));
                 }}
+                onBlur={() => validarCampoMaterial('stockMinimo', formulario.stockMinimo)}
               />
             </Field>
 
             <Field
-              label="Stock medio"
+              label="Stock máximo"
               error={errores.stockMedio}
-              hint="Hasta esta cantidad el stock se marca como Medio."
-              tooltip="Es el límite del buen stock: por encima de este número la fila queda gris normal."
+              hint="Hasta esta cantidad el stock se marca como Medio; por encima queda Óptimo."
+              tooltip="Es el límite superior del buen stock: con más de este número la fila queda gris normal."
             >
               <input
                 className="mca-input"
@@ -686,13 +742,16 @@ export function Materiales() {
                   setFormulario((actual) => ({ ...actual, stockMedio: event.target.value }));
                   setErrores((actual) => ({ ...actual, stockMedio: '' }));
                 }}
+                onBlur={() => validarCampoMaterial('stockMedio', formulario.stockMedio)}
               />
             </Field>
 
             <Field
               label="Precio unitario (COP)"
+              required
               error={errores.precioUnitario}
-              hint="Si el material ya se usó en una cotización, la API conserva su precio."
+              hint="Valor de venta por unidad; se usa para calcular las cotizaciones."
+              tooltip="Obligatorio. Si el material ya se usó en una cotización, la API conserva su precio."
             >
               <input
                 className="mca-input"
@@ -705,6 +764,7 @@ export function Materiales() {
                   setFormulario((actual) => ({ ...actual, precioUnitario: event.target.value }));
                   setErrores((actual) => ({ ...actual, precioUnitario: '' }));
                 }}
+                onBlur={() => validarCampoMaterial('precioUnitario', formulario.precioUnitario)}
               />
             </Field>
 
@@ -803,6 +863,8 @@ export function Materiales() {
         title={materialDetalle?.nombre || 'Detalle del material'}
         subtitle={materialDetalle ? `Código ${materialDetalle.id}` : ''}
         icon={PackageOpen}
+        size="lg"
+        className="mca-modal--sin-scroll"
         footer={
           <>
             <Button onClick={() => setMaterialDetalle(null)}>Cerrar</Button>
@@ -840,7 +902,7 @@ export function Materiales() {
               <DetailItem label="Stock mínimo">
                 {Number(materialDetalle.stockMinimo ?? 10).toLocaleString('es-CO')}
               </DetailItem>
-              <DetailItem label="Stock medio">
+              <DetailItem label="Stock máximo">
                 {Number(materialDetalle.stockMedio ?? 20).toLocaleString('es-CO')}
               </DetailItem>
               <DetailItem label="Unidad de medida">{materialDetalle.unidad}</DetailItem>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { CircleDollarSign, Eye, FileText, Mail, Pencil, Trash2, Wrench } from 'lucide-react';
+import { Ban, CircleDollarSign, Eye, FileText, Mail, Pencil, Trash2, Wrench } from 'lucide-react';
 
 export function AccionesFila({
   onVer,
@@ -8,6 +8,7 @@ export function AccionesFila({
   onCorreo,
   onAbono,
   onOrdenes,
+  onAnular,
   onEliminar,
   color,
   alineacion = 'center',
@@ -58,6 +59,18 @@ export function AccionesFila({
           title="Generar órdenes de servicio desde los servicios de la cotización"
         >
           <Wrench {...iconProps} />
+        </button>
+      )}
+
+      {onAnular && (
+        <button
+          type="button"
+          className="mca-icon-btn mca-icon-btn--danger"
+          onClick={onAnular}
+          data-mca-tooltip="Anular abono"
+          aria-label="Anular abono"
+        >
+          <Ban size={15} strokeWidth={1.9} />
         </button>
       )}
 

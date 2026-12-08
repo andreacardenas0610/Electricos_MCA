@@ -337,7 +337,8 @@ CREATE TABLE IF NOT EXISTS cotizacion_items (
   precio_unitario NUMERIC(14, 2) NOT NULL CHECK (precio_unitario >= 0),
   unidad VARCHAR(40) NOT NULL DEFAULT 'Unidad',
   moneda_servicio VARCHAR(20),
-  orden INT NOT NULL DEFAULT 0
+  orden INT NOT NULL DEFAULT 0,
+  tiempo NUMERIC(8, 2) NOT NULL DEFAULT 0
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_cotizacion_items_material
@@ -359,6 +360,7 @@ CREATE TABLE IF NOT EXISTS pagos (
   metodo VARCHAR(40) NOT NULL,
   referencia VARCHAR(120) NOT NULL DEFAULT '',
   nota TEXT NOT NULL DEFAULT '',
+  estado VARCHAR(16) NOT NULL DEFAULT 'Activo',
   creado_en TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
