@@ -4,7 +4,7 @@ import express from 'express';
 import cors from 'cors';
 
 import {
-  soloAdministradores,
+  accesoModulo,
   verificarToken
 } from './middleware/auth.js';
 
@@ -80,14 +80,14 @@ app.use('/api/auth', authRoutes);
 app.use(
   '/api/clientes',
   verificarToken,
-  soloAdministradores,
+  accesoModulo('clientes'),
   clientesRoutes
 );
 
 app.use(
   '/api/terceros',
   verificarToken,
-  soloAdministradores,
+  accesoModulo('terceros'),
   tercerosRoutes
 );
 
@@ -97,35 +97,35 @@ app.use('/api/ordenes', verificarToken, ordenesRoutes);
 app.use(
   '/api/materiales',
   verificarToken,
-  soloAdministradores,
+  accesoModulo('materiales'),
   materialesRoutes
 );
 
 app.use(
   '/api/servicios',
   verificarToken,
-  soloAdministradores,
+  accesoModulo('servicios'),
   serviciosRoutes
 );
 
 app.use(
   '/api/cotizaciones',
   verificarToken,
-  soloAdministradores,
+  accesoModulo('cotizaciones'),
   cotizacionesRoutes
 );
 
 app.use(
   '/api/pagos',
   verificarToken,
-  soloAdministradores,
+  accesoModulo('abonos'),
   pagosRoutes
 );
 
 app.use(
   '/api/agenda',
   verificarToken,
-  soloAdministradores,
+  accesoModulo('agenda'),
   agendaRoutes
 );
 
@@ -139,14 +139,14 @@ app.use(
 app.use(
   '/api/usuarios',
   verificarToken,
-  soloAdministradores,
+  accesoModulo('usuarios'),
   usuariosRoutes
 );
 
 app.use(
   '/api/roles',
   verificarToken,
-  soloAdministradores,
+  accesoModulo('roles'),
   rolesRoutes
 );
 

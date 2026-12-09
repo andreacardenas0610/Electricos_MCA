@@ -26,7 +26,7 @@ function clavePeticion(path, method, body) {
   return `${method}:${path}:${body === undefined ? '' : JSON.stringify(body)}:${sessionRaw.slice(-24)}`;
 }
 
-async function enviar(path, { method = 'GET', body, ...options }) {
+async function enviar(path, { method = 'GET', body, token: tokenExplicito, ...options }) {
   const headers = new Headers(options.headers || {});
   const sessionRaw = sessionStorage.getItem('mca_session');
   let session = null;
@@ -39,7 +39,10 @@ async function enviar(path, { method = 'GET', body, ...options }) {
     }
   }
 
-  if (session?.token) headers.set('Authorization', `Bearer ${session.token}`);
+  // Un token explícito (por ejemplo, el del login recién obtenido antes de
+  // guardar la sesión) tiene prioridad sobre el guardado en sessionStorage.
+  const token = tokenExplicito || session?.token;
+  if (token) headers.set('Authorization', `Bearer ${token}`);
   if (body !== undefined && !(body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }

@@ -78,15 +78,22 @@ export function PanelControl({ onNavegar, permisos }) {
     loading,
     reload: cargarDatos,
   } = useApiData(async () => {
+    // Cada bloque del panel pide solo los datos de los módulos que el perfil
+    // puede ver; el resto queda vacío (ceros) en lugar de mostrar errores 403.
+    const pedir = (ruta, modulo) => (
+      !permisos || (permisos[modulo] || []).includes('ver')
+        ? apiRequest(ruta)
+        : Promise.resolve([])
+    );
     const [cotizaciones, cuentas, pagos, actividades, materiales, servicios, clientes, terceros] = await Promise.all([
-      apiRequest('/cotizaciones'),
-      apiRequest('/pagos/cuentas'),
-      apiRequest('/pagos'),
-      apiRequest('/agenda'),
-      apiRequest('/materiales'),
-      apiRequest('/servicios'),
-      apiRequest('/clientes'),
-      apiRequest('/terceros'),
+      pedir('/cotizaciones', 'cotizaciones'),
+      pedir('/pagos/cuentas', 'abonos'),
+      pedir('/pagos', 'abonos'),
+      pedir('/agenda', 'agenda'),
+      pedir('/materiales', 'materiales'),
+      pedir('/servicios', 'servicios'),
+      pedir('/clientes', 'clientes'),
+      pedir('/terceros', 'terceros'),
     ]);
     return {
       cotizaciones: cotizaciones.map(normalizarCotizacion),

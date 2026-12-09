@@ -183,12 +183,47 @@ router.post('/login', async (req, res, next) => {
     );
 
     const cuenta = resultado.rows[0] || null;
-    const esAdministrador = cuenta?.rol === 'Administrador';
     const plataformaRol = plataforma === 'web' ? 'Web' : 'Móvil';
-    const tieneAccesoPlataforma = cuenta?.plataformas?.includes(plataformaRol);
+
+    // Roles adicionales (migración 008). Si la tabla aún no existe, se usa el principal.
+    let rolesAdicionales = [];
+    try {
+      const { rows } = await pool.query(
+        `SELECT r.id, r.nombre, r.plataformas, r.permisos FROM usuarios_roles ur
+         JOIN roles r ON r.id = ur.rol_id
+         WHERE ur.usuario_id = $1 AND r.estado = 'Activo'`,
+        [cuenta?.id],
+      );
+      rolesAdicionales = rows;
+    } catch {
+      rolesAdicionales = [];
+    }
+
+    // Una cuenta entra a la plataforma si CUALQUIERA de sus perfiles activos
+    // (rol principal o adicional) la incluye. Antes se exigía rol principal
+    // "Administrador", lo que dejaba por fuera a las demás cuentas web.
+    const rolesActivos = [
+      {
+        rolId: cuenta?.rol_id,
+        rol: cuenta?.rol,
+        plataformas: cuenta?.plataformas,
+        permisos: cuenta?.permisos,
+      },
+      ...rolesAdicionales
+        .filter((fila) => fila.nombre !== cuenta?.rol)
+        .map((fila) => ({
+          rolId: fila.id,
+          rol: fila.nombre,
+          plataformas: fila.plataformas,
+          permisos: fila.permisos,
+        })),
+    ].filter((fila) => fila.rolId);
+
     const tieneAcceso = plataforma === 'web'
-      ? esAdministrador && tieneAccesoPlataforma
-      : Boolean(cuenta?.tercero_id) && tieneAccesoPlataforma;
+      ? rolesActivos.some((fila) => Array.isArray(fila.plataformas) && fila.plataformas.includes(plataformaRol))
+      : Boolean(cuenta?.tercero_id) && rolesActivos.some(
+        (fila) => Array.isArray(fila.plataformas) && fila.plataformas.includes(plataformaRol),
+      );
 
     if (
       !cuenta
@@ -201,23 +236,23 @@ router.post('/login', async (req, res, next) => {
       return res.status(401).json({ mensaje: 'Usuario o contraseña incorrectos, o cuenta sin acceso a esta plataforma.' });
     }
 
-    // Roles adicionales (migración 008). Si la tabla aún no existe, se usa el principal.
+    // Perfiles disponibles para esta plataforma: la persona elige con cuál entrar
+    // y cada perfil trae solo sus propios permisos.
+    const perfiles = rolesActivos
+      .filter((fila) => Array.isArray(fila.plataformas) && fila.plataformas.includes(plataformaRol))
+      .map((fila) => ({
+        rolId: fila.rolId,
+        rol: fila.rol,
+        permisos: fila.permisos && typeof fila.permisos === 'object' && !Array.isArray(fila.permisos)
+          ? fila.permisos
+          : {},
+      }));
+
     // Los permisos de todos los roles activos se fusionan: cada módulo conserva la
-    // unión de acciones para que el sidebar y las vistas filtren solo lo autorizado.
-    let roles = [cuenta.rol];
-    const permisosPorRol = [cuenta.permisos];
-    try {
-      const { rows } = await pool.query(
-        `SELECT r.nombre, r.permisos FROM usuarios_roles ur
-         JOIN roles r ON r.id = ur.rol_id
-         WHERE ur.usuario_id = $1 AND r.estado = 'Activo'`,
-        [cuenta.id],
-      );
-      roles = [...new Set([cuenta.rol, ...rows.map((fila) => fila.nombre)])].filter(Boolean);
-      permisosPorRol.push(...rows.map((fila) => fila.permisos));
-    } catch {
-      roles = [cuenta.rol];
-    }
+    // unión de acciones. Sirve como vista previa, pero el acceso real se concede
+    // con el token del perfil elegido (POST /auth/perfil).
+    const roles = [...new Set(rolesActivos.map((fila) => fila.rol))].filter(Boolean);
+    const permisosPorRol = rolesActivos.map((fila) => fila.permisos);
 
     const permisos = {};
     for (const bloque of permisosPorRol) {
@@ -228,6 +263,8 @@ router.post('/login', async (req, res, next) => {
       }
     }
 
+    // Este token solo sirve para elegir perfil: no lleva permisos, así que los
+    // módulos protegidos lo rechazan. El token definitivo sale de /auth/perfil.
     const token = jwt.sign(
       {
         id: cuenta.id,
@@ -236,6 +273,106 @@ router.post('/login', async (req, res, next) => {
         rolId: cuenta.rol_id,
         rol: cuenta.rol,
         plataforma,
+        proposito: 'perfil',
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRES_IN || '8h', audience: plataforma },
+    );
+
+    return res.json({
+      token,
+      perfiles,
+      usuario: {
+        id: cuenta.id,
+        usuario: cuenta.usuario,
+        nombre: cuenta.tecnico_nombre || cuenta.nombre_completo,
+        correo: cuenta.correo_electronico || null,
+        rol: cuenta.rol,
+        roles,
+        permisos,
+        genero: cuenta.genero,
+        tipoCuenta: 'usuario',
+        terceroId: cuenta.tercero_id || null,
+        plataforma,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// Entra con uno de los perfiles de la cuenta: firma un token nuevo con el rol
+// elegido y únicamente sus permisos. El sidebar y los módulos usan ese permiso.
+router.post('/perfil', verificarToken, async (req, res, next) => {
+  try {
+    const usuarioToken = req.usuario || {};
+    const rolId = Number(req.body?.rolId);
+    if (!Number.isInteger(rolId)) {
+      return res.status(400).json({ mensaje: 'Selecciona un perfil válido.' });
+    }
+
+    const plataforma = usuarioToken.plataforma === 'movil' ? 'movil' : 'web';
+    const plataformaRol = plataforma === 'web' ? 'Web' : 'Móvil';
+
+    const { rows } = await pool.query(
+      `SELECT u.id, u.usuario,
+              COALESCE(p.nombre_completo, u.nombre_completo) AS nombre_completo,
+              COALESCE(p.correo_electronico, u.correo_electronico) AS correo_electronico,
+              u.estado, u.verificado, u.rol_id, u.tercero_id,
+              COALESCE(u.genero, 'Prefiere no decirlo') AS genero,
+              COALESCE(p.nombre_completo, t.nombre_completo) AS tecnico_nombre
+       FROM usuarios u
+       LEFT JOIN terceros t ON t.id = u.tercero_id
+       LEFT JOIN personas p ON p.id = u.persona_id
+       WHERE u.id = $1
+       LIMIT 1`,
+      [usuarioToken.id],
+    );
+    const cuenta = rows[0];
+    if (!cuenta || cuenta.estado !== 'Activo' || cuenta.verificado !== true) {
+      return res.status(401).json({ mensaje: 'La cuenta no está activa o ya no existe.' });
+    }
+
+    const esPrincipal = cuenta.rol_id === rolId;
+    const consulta = esPrincipal
+      ? { texto: 'SELECT id, nombre, plataformas, permisos, estado FROM roles WHERE id = $1', parametros: [rolId] }
+      : {
+        texto: `SELECT r.id, r.nombre, r.plataformas, r.permisos, r.estado
+                FROM usuarios_roles ur
+                JOIN roles r ON r.id = ur.rol_id
+                WHERE ur.usuario_id = $1 AND r.id = $2
+                LIMIT 1`,
+        parametros: [cuenta.id, rolId],
+      };
+    const rolResultado = await pool.query(consulta.texto, consulta.parametros);
+    const rolElegido = rolResultado.rows[0];
+
+    if (
+      !rolElegido
+      || rolElegido.estado !== 'Activo'
+      || !Array.isArray(rolElegido.plataformas)
+      || !rolElegido.plataformas.includes(plataformaRol)
+    ) {
+      return res.status(403).json({
+        mensaje: 'Ese perfil no está disponible para esta cuenta en esta plataforma.',
+      });
+    }
+
+    const permisos = rolElegido.permisos
+      && typeof rolElegido.permisos === 'object'
+      && !Array.isArray(rolElegido.permisos)
+      ? rolElegido.permisos
+      : {};
+
+    const token = jwt.sign(
+      {
+        id: cuenta.id,
+        tipoCuenta: 'usuario',
+        terceroId: cuenta.tercero_id || null,
+        rolId: rolElegido.id,
+        rol: rolElegido.nombre,
+        plataforma,
+        permisos,
       },
       process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRES_IN || '8h', audience: plataforma },
@@ -248,8 +385,8 @@ router.post('/login', async (req, res, next) => {
         usuario: cuenta.usuario,
         nombre: cuenta.tecnico_nombre || cuenta.nombre_completo,
         correo: cuenta.correo_electronico || null,
-        rol: cuenta.rol,
-        roles,
+        rol: rolElegido.nombre,
+        roles: [rolElegido.nombre],
         permisos,
         genero: cuenta.genero,
         tipoCuenta: 'usuario',

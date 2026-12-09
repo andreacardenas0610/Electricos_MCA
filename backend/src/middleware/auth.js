@@ -26,3 +26,29 @@ export function soloAdministradores(req, res, next) {
   }
   return next();
 }
+
+// Control de acceso por módulo: el método HTTP define la acción esperada
+// (GET → ver, POST → crear, PUT/PATCH → editar, DELETE → eliminar) y el token
+// debe traerla en los permisos del perfil elegido. El Administrador siempre pasa.
+export function accesoModulo(modulo) {
+  return (req, res, next) => {
+    const usuario = req.usuario;
+    if (!usuario || usuario.tipoCuenta !== 'usuario') {
+      return res.status(403).json({ mensaje: 'No tienes permiso para esta acción.' });
+    }
+    if (usuario.rol === 'Administrador') return next();
+
+    const accion = req.method === 'GET'
+      ? 'ver'
+      : req.method === 'POST'
+        ? 'crear'
+        : req.method === 'DELETE'
+          ? 'eliminar'
+          : 'editar';
+    const permisos = usuario.permisos;
+    if (permisos && Array.isArray(permisos[modulo]) && permisos[modulo].includes(accion)) {
+      return next();
+    }
+    return res.status(403).json({ mensaje: 'No tienes permiso para esta acción.' });
+  };
+}
