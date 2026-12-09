@@ -135,7 +135,7 @@ async function enviarEnlaceCuenta(usuario, tipo, token, req) {
   // devuelve el enlace para poder probar el resto del flujo; en producción es un error.
   if (!configuracionCorreo().configurado) {
     if (process.env.NODE_ENV === 'production') {
-      const error = new Error('El envío de correo no está configurado en el servidor.');
+      const error = new Error('El envío de correo aún no está activo en el servidor. Contacta al administrador del sistema para habilitarlo.');
       error.status = 503;
       throw error;
     }
@@ -596,7 +596,8 @@ router.post('/verificar', async (req, res, next) => {
   }
 });
 
-// Solicitud de recuperación: responde siempre lo mismo para no revelar si la cuenta existe.
+// Solicitud de recuperación: verifica primero que la cuenta exista; si no,
+// responde con error y la pantalla se queda en el primer paso.
 router.post('/recuperar', async (req, res, next) => {
   const identificador = String(req.body?.identificador || '').trim();
   if (identificador.length < 2) {
@@ -617,32 +618,41 @@ router.post('/recuperar', async (req, res, next) => {
     );
     const cuenta = rows[0];
 
+    if (!cuenta || cuenta.estado !== 'Activo') {
+      return res.status(404).json({
+        mensaje: 'No existe una cuenta activa con ese usuario o correo. Verifica lo escrito y vuelve a intentarlo.',
+      });
+    }
+    if (!cuenta.correo_electronico) {
+      return res.status(404).json({
+        mensaje: 'Esa cuenta no tiene un correo registrado. Pídele al administrador que lo agregue.',
+      });
+    }
+
     // La verificación del correo no bloquea la recuperación: el enlace va justamente
     // al correo registrado y sirve para confirmar que la persona lo controla.
     let envio = null;
-    if (cuenta && cuenta.estado === 'Activo' && cuenta.correo_electronico) {
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        const token = await crearToken(client, cuenta.id, 'recuperacion', VIGENCIA_RECUPERACION_MS);
-        await client.query('COMMIT');
-        envio = await enviarEnlaceCuenta(cuenta, 'recuperacion', token, req);
-      } catch (error) {
-        await client.query('ROLLBACK');
-        // Un fallo del proveedor de correo debe verse: si no, la persona cree que
-        // el enlace salió y se queda esperando un mensaje que nunca llegará.
-        if (!error.status) {
-          error.status = 502;
-          error.message = 'No pudimos enviar el correo de recuperación. Revisa la configuración de correo del servidor.';
-        }
-        return next(error);
-      } finally {
-        client.release();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const token = await crearToken(client, cuenta.id, 'recuperacion', VIGENCIA_RECUPERACION_MS);
+      await client.query('COMMIT');
+      envio = await enviarEnlaceCuenta(cuenta, 'recuperacion', token, req);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      // Un fallo del proveedor de correo debe verse: si no, la persona cree que
+      // el enlace salió y se queda esperando un mensaje que nunca llegará.
+      if (!error.status) {
+        error.status = 502;
+        error.message = 'No pudimos enviar el correo de recuperación. Revisa la configuración de correo del servidor.';
       }
+      return next(error);
+    } finally {
+      client.release();
     }
 
     return res.json({
-      mensaje: MENSAJE_RECUPERACION,
+      mensaje: 'La cuenta existe: el enlace de recuperación quedó listo. Revisa tu correo, incluida la bandeja de spam.',
       // Solo en desarrollo y sin proveedor de correo: permite continuar el flujo.
       ...(envio && !envio.enviado ? { enlaceDesarrollo: envio.enlace, correoConfigurado: false } : {}),
     });

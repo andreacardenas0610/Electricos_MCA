@@ -310,9 +310,6 @@ export function Login({ onLogin, tokenRecuperacion = '', tokenVerificacion = '' 
             <button type="button" onClick={() => setVista('recuperar')}>
               ¿Olvidaste tu contraseña?
             </button>
-            <button type="button" onClick={() => setVista('registro')}>
-              ¿Eres técnico? Crear cuenta
-            </button>
           </div>
 
         </form>
