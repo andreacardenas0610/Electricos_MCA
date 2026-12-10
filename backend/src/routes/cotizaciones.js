@@ -392,7 +392,7 @@ router.post('/:codigo/generar-ordenes', async (req, res, next) => {
   try {
     await client.query('BEGIN');
     const cotizacionResultado = await client.query(
-      `SELECT codigo, estado, cliente_id, direccion
+      `SELECT codigo, estado, cliente_id, direccion, total
        FROM cotizaciones WHERE codigo = $1 FOR UPDATE`,
       [codigo],
     );
@@ -409,6 +409,22 @@ router.post('/:codigo/generar-ordenes', async (req, res, next) => {
       await client.query('ROLLBACK');
       return res.status(400).json({
         mensaje: `La cotización está ${cotizacion.estado}. Solo se generan órdenes cuando está Aprobada.`,
+      });
+    }
+
+    // El abono que aprobó la cotización pudo ser anulado o eliminado después:
+    // sin un abono vigente que cubra el mínimo no se generan órdenes.
+    const abonoResultado = await client.query(
+      `SELECT COALESCE(SUM(monto) FILTER (WHERE estado = 'Activo'), 0) AS abonado
+       FROM pagos WHERE cotizacion_codigo = $1`,
+      [codigo],
+    );
+    const abonadoVigente = dinero(abonoResultado.rows[0]?.abonado || 0);
+    const minimoRequerido = dinero(Number(cotizacion.total) * (ABONO_MINIMO_PORCENTAJE / 100));
+    if (abonadoVigente + 0.01 < minimoRequerido) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        mensaje: `La cotización no tiene un abono vigente válido: su abono fue anulado o eliminado. Registra al menos ${minimoRequerido} (${ABONO_MINIMO_PORCENTAJE}% del total) para generar órdenes.`,
       });
     }
 

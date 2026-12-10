@@ -180,6 +180,7 @@ function mapearOrdenApi(orden, clientes, servicios) {
     estadoId: String(orden.estado_id ?? ''),
     estado: orden.estado || 'Pendiente',
     fecha: orden.fecha_programada || '',
+    fechaGeneracion: orden.fecha_creacion || '',
     descripcion: orden.descripcion || '',
   };
 }
@@ -2217,6 +2218,7 @@ export function OrdenesServicio() {
   }, { intervaloMs: 15000 });
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('Todos');
+  const [criterioOrden, setCriterioOrden] = useState('recientes');
   const [formulario, setFormulario] = useState(null);
   const [errores, setErrores] = useState({});
   const [detalleId, setDetalleId] = useState(null);
@@ -2228,9 +2230,18 @@ export function OrdenesServicio() {
 
   const filtrados = useMemo(() => {
     const base = buscarOrdenes(busqueda, datos.ordenes);
-    if (filtroEstado === 'Todos') return base;
-    return base.filter((orden) => orden.estado === filtroEstado);
-  }, [datos.ordenes, busqueda, filtroEstado]);
+    const porEstado = filtroEstado === 'Todos'
+      ? base
+      : base.filter((orden) => orden.estado === filtroEstado);
+    const copia = [...porEstado];
+    if (criterioOrden === 'estado') {
+      return copia.sort((a, b) => String(a.estado).localeCompare(String(b.estado)));
+    }
+    return copia.sort((a, b) => (
+      String(b.fechaGeneracion || '').localeCompare(String(a.fechaGeneracion || ''))
+      || Number(b.id) - Number(a.id)
+    ));
+  }, [datos.ordenes, busqueda, filtroEstado, criterioOrden]);
 
   const resumen = useMemo(() => resumenOrdenes(datos.ordenes), [datos.ordenes]);
   const ordenDetalle = datos.ordenes.find(
@@ -2541,6 +2552,16 @@ export function OrdenesServicio() {
                   {estado.nombre}
                 </option>
               ))}
+            </select>
+            <select
+              className="mca-select"
+              style={{ width: 190 }}
+              value={criterioOrden}
+              onChange={(evento) => setCriterioOrden(evento.target.value)}
+              aria-label="Ordenar órdenes de servicio"
+            >
+              <option value="recientes">Más recientes primero</option>
+              <option value="estado">Por estado</option>
             </select>
           </>
         }

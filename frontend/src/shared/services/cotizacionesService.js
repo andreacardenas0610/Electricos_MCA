@@ -147,6 +147,31 @@ export function ordenarPorLlegada(cotizaciones) {
   });
 }
 
+// Criterios de ordenamiento del listado. Por defecto la cotización más
+// reciente (la última que llegó) va de primera.
+export function ordenarCotizaciones(cotizaciones, criterio = 'recientes') {
+  const copia = [...cotizaciones];
+  switch (criterio) {
+    case 'fecha':
+      return copia.sort((a, b) => (
+        String(b.fechaEmision || '').localeCompare(String(a.fechaEmision || ''))
+        || String(b.id).localeCompare(String(a.id))
+      ));
+    case 'monto':
+      return copia.sort((a, b) => (
+        numero(b.total) - numero(a.total)
+        || String(b.fechaLlegada || b.fechaEmision || '').localeCompare(String(a.fechaLlegada || a.fechaEmision || ''))
+      ));
+    case 'estado':
+      return ordenarPorLlegada(copia);
+    default:
+      return copia.sort((a, b) => (
+        String(b.fechaLlegada || b.fechaEmision || '').localeCompare(String(a.fechaLlegada || a.fechaEmision || ''))
+        || String(b.id).localeCompare(String(a.id))
+      ));
+  }
+}
+
 export function resumenCotizaciones(cotizaciones) {
   return cotizaciones.reduce(
     (resumen, cotizacion) => {

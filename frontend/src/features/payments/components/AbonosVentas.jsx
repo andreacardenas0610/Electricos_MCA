@@ -54,6 +54,17 @@ const horaActual = () => {
   return `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
 };
 
+// La cotización llega con su marca de creación en ISO (UTC); se muestra el día
+// y la hora exactos ya convertidos a la hora local.
+const formatearGeneracionCotizacion = (iso) => {
+  if (!iso) return null;
+  const fecha = new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return null;
+  const fechaLocal = `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
+  const horaLocal = `${String(fecha.getHours()).padStart(2, '0')}:${String(fecha.getMinutes()).padStart(2, '0')}`;
+  return `${formatearFecha(fechaLocal)} · ${formatearHora12(horaLocal)}`;
+};
+
 const FORMULARIO_PAGO = () => ({
   cotizacionId: '',
   monto: '',
@@ -90,10 +101,11 @@ export default function AbonosVentas() {
     error,
     loading,
     reload: cargarCuentas,
-  } = useApiData(() => apiRequest('/pagos/cuentas'), []);
+  } = useApiData(() => apiRequest('/pagos/cuentas'), [], { intervaloMs: 20000 });
 
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('Todas');
+  const [criterioOrden, setCriterioOrden] = useState('movimiento');
 
   const [detalleClave, setDetalleClave] = useState(null);
   const [modalPago, setModalPago] = useState(false);
@@ -107,11 +119,34 @@ export default function AbonosVentas() {
   const { toast, notify, close } = useToast();
 
   const filtradas = useMemo(() => {
-    const base = buscarCuentas(busqueda, cuentas);
-    if (filtroEstado === 'Todas') return base;
-    if (filtroEstado === 'Históricas') return base.filter((cuenta) => cuenta.esHistorica);
-    return base.filter((cuenta) => !cuenta.esHistorica && cuenta.estado === filtroEstado);
-  }, [cuentas, busqueda, filtroEstado]);
+    let base = buscarCuentas(busqueda, cuentas);
+    if (filtroEstado === 'Históricas') {
+      base = base.filter((cuenta) => cuenta.esHistorica);
+    } else if (filtroEstado !== 'Todas') {
+      base = base.filter((cuenta) => !cuenta.esHistorica && cuenta.estado === filtroEstado);
+    }
+    const copia = [...base];
+    switch (criterioOrden) {
+      case 'generacion':
+        return copia.sort((a, b) => (
+          String(b.fechaGeneracion || b.fecha || '').localeCompare(String(a.fechaGeneracion || a.fecha || ''))
+          || String(b.cotizacionId).localeCompare(String(a.cotizacionId))
+        ));
+      case 'monto':
+        return copia.sort((a, b) => (
+          Number(b.montoTotal) - Number(a.montoTotal)
+          || String(b.cotizacionId).localeCompare(String(a.cotizacionId))
+        ));
+      case 'estado':
+        return copia.sort((a, b) => String(a.estado).localeCompare(String(b.estado)));
+      default:
+        return copia.sort((a, b) => (
+          `${b.ultimoPago?.fecha || b.fecha || ''} ${b.ultimoPago?.hora || ''}`
+            .localeCompare(`${a.ultimoPago?.fecha || a.fecha || ''} ${a.ultimoPago?.hora || ''}`)
+          || String(b.cotizacionId).localeCompare(String(a.cotizacionId))
+        ));
+    }
+  }, [cuentas, busqueda, filtroEstado, criterioOrden]);
 
   const resumen = useMemo(() => resumenPagos(cuentas), [cuentas]);
   const historicas = useMemo(
@@ -522,6 +557,18 @@ export default function AbonosVentas() {
               ))}
               <option value="Históricas">Históricas</option>
             </select>
+            <select
+              className="mca-select"
+              style={{ width: 190 }}
+              value={criterioOrden}
+              onChange={(event) => setCriterioOrden(event.target.value)}
+              aria-label="Ordenar cuentas de abonos"
+            >
+              <option value="movimiento">Último movimiento primero</option>
+              <option value="generacion">Por fecha de generación</option>
+              <option value="monto">Por monto (mayor primero)</option>
+              <option value="estado">Por estado</option>
+            </select>
             <Button icon={Download} onClick={exportarReporte} disabled={filtradas.length === 0}>
               Exportar
             </Button>
@@ -687,6 +734,10 @@ export default function AbonosVentas() {
               </DetailItem>
               <DetailItem label="Estado de la cotización">
                 {cuentaDetalle.cotizacionEstado || '—'}
+              </DetailItem>
+              <DetailItem label="Cotización generada">
+                {formatearGeneracionCotizacion(cuentaDetalle.fechaGeneracion)
+                  || (cuentaDetalle.fecha ? formatearFecha(cuentaDetalle.fecha) : '—')}
               </DetailItem>
               <DetailItem label="Abonos registrados">{cuentaDetalle.pagos.length}</DetailItem>
             </DetailGrid>

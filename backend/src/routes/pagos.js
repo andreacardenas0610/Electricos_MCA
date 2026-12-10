@@ -97,7 +97,7 @@ router.get('/cuentas', async (req, res, next) => {
     const [cotizaciones, pagos] = await Promise.all([
       pool.query(
         `SELECT c.codigo, c.cliente_id, c.cliente_nombre, c.documento,
-                c.proyecto, c.fecha_emision, c.total, c.estado,
+                c.proyecto, c.fecha_emision, c.creado_en, c.total, c.estado,
                 COALESCE(SUM(p.monto) FILTER (WHERE p.estado = 'Activo'), 0) AS abonado,
                 COUNT(p.id) FILTER (WHERE p.estado = 'Activo')::int AS cantidad_pagos
          FROM cotizaciones c
@@ -142,6 +142,7 @@ router.get('/cuentas', async (req, res, next) => {
         documento: row.documento,
         proyecto: row.proyecto,
         fecha: row.fecha_emision,
+        fechaGeneracion: row.creado_en || null,
         montoTotal: total,
         abonado,
         saldo: Math.max(0, redondear(total - abonado)),
@@ -172,6 +173,7 @@ router.get('/cuentas', async (req, res, next) => {
           documento: referencia.documento,
           proyecto: referencia.proyecto,
           fecha: movimientos[0].fecha,
+          fechaGeneracion: null,
           montoTotal: total,
           abonado,
           saldo: Math.max(0, redondear(total - abonado)),

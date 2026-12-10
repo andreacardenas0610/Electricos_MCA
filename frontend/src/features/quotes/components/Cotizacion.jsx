@@ -57,7 +57,7 @@ import {
   fechaVencimiento,
   minimoAbono,
   normalizarCotizacion,
-  ordenarPorLlegada,
+  ordenarCotizaciones,
   resumenCotizaciones,
 } from '../../../shared/services/cotizacionesService.js';
 import { normalizarMaterial } from '../../../shared/services/materialesService.js';
@@ -114,11 +114,12 @@ export function Cotizacion() {
       materiales: materialesApi.map(normalizarMaterial),
       cuentas,
     };
-  }, { cotizaciones: [], clientes: [], servicios: [], materiales: [], cuentas: [] });
+  }, { cotizaciones: [], clientes: [], servicios: [], materiales: [], cuentas: [] }, { intervaloMs: 20000 });
   const { cotizaciones, clientes, servicios, materiales, cuentas } = data;
 
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('Todas');
+  const [criterioOrden, setCriterioOrden] = useState('recientes');
 
   const [modalFormulario, setModalFormulario] = useState(false);
   const [cotizacionEditando, setCotizacionEditando] = useState(null);
@@ -176,8 +177,8 @@ export function Cotizacion() {
     const porEstado = filtroEstado === 'Todas'
       ? base
       : base.filter((cotizacion) => cotizacion.estadoCotizacion === filtroEstado);
-    return ordenarPorLlegada(porEstado);
-  }, [cotizaciones, busqueda, filtroEstado]);
+    return ordenarCotizaciones(porEstado, criterioOrden);
+  }, [cotizaciones, busqueda, filtroEstado, criterioOrden]);
 
   const resumen = useMemo(() => resumenCotizaciones(cotizaciones), [cotizaciones]);
   const saldoPorCobrar = useMemo(
@@ -209,6 +210,17 @@ export function Cotizacion() {
 
   const minimoDetalle = minimoAbono(cotizacionDetalle);
   const abonadoDetalle = Number(cuentaDetalle?.abonado || 0);
+  const disponibleAbono = Math.max(0, Number(cotizacionDetalle?.total || 0) - abonadoDetalle);
+
+  // Selección rápida del abono, igual que en Abonos y Ventas:
+  // el 30% (mínimo que aprueba la cotización) o el saldo total (100%).
+  const aplicarPorcentajeAbono = (porcentaje) => {
+    const valor = porcentaje === 1
+      ? disponibleAbono
+      : Math.min(disponibleAbono, Math.max(minimoDetalle, Math.round(disponibleAbono * porcentaje)));
+    setAbono((actual) => ({ ...actual, monto: String(valor) }));
+    setErroresAbono((actual) => ({ ...actual, monto: undefined }));
+  };
 
   const abrirNueva = () => {
     setCotizacionEditando(null);
@@ -508,6 +520,19 @@ export function Cotizacion() {
   // Crea una orden de servicio por cada servicio de la cotización aprobada.
   const generarOrdenes = async (cotizacion) => {
     try {
+      const cuenta = cuentas.find(
+        (item) => String(item.cotizacionId) === String(cotizacion.id),
+      );
+      const abonadoVigente = Number(cuenta?.abonado || 0);
+      const minimoRequerido = minimoAbono(cotizacion);
+      if (abonadoVigente + 0.01 < minimoRequerido) {
+        notify(
+          'error',
+          'Sin abono vigente',
+          `${cotizacion.id} no tiene un abono vigente válido (fue anulado o eliminado). Registra al menos ${formatearMoneda(minimoRequerido, 'COP')} para generar órdenes.`,
+        );
+        return;
+      }
       const resultado = await apiRequest(
         `/cotizaciones/${encodeURIComponent(cotizacion.id)}/generar-ordenes`,
         { method: 'POST' },
@@ -807,7 +832,7 @@ export function Cotizacion() {
 
       <Panel
         title="Listado de cotizaciones"
-        subtitle={`${filtradas.length} de ${cotizaciones.length} · orden de llegada: Pendiente → Aprobado → Rechazado`}
+        subtitle={`${filtradas.length} de ${cotizaciones.length} · las más recientes van primero`}
         actions={
           <>
             <SearchInput
@@ -815,6 +840,18 @@ export function Cotizacion() {
               onChange={setBusqueda}
               placeholder="Buscar por ID, cliente, proyecto o ítem..."
             />
+            <select
+              className="mca-select"
+              style={{ width: 190 }}
+              value={criterioOrden}
+              onChange={(event) => setCriterioOrden(event.target.value)}
+              aria-label="Ordenar cotizaciones"
+            >
+              <option value="recientes">Más recientes primero</option>
+              <option value="fecha">Por fecha de emisión</option>
+              <option value="monto">Por monto (mayor primero)</option>
+              <option value="estado">Por estado</option>
+            </select>
             <select
               className="mca-select"
               style={{ width: 160 }}
@@ -912,6 +949,11 @@ export function Cotizacion() {
                             Mínimo {formatearMoneda(minimo, 'COP')}
                           </div>
                         )}
+                        {cotizacion.estadoCotizacion === 'Aprobado' && abonado < minimo && (
+                          <div className="mca-soft" style={{ fontSize: 10, color: 'var(--danger-text)' }}>
+                            Sin abono vigente
+                          </div>
+                        )}
                       </td>
                       <td>
                         <EstadoToggle
@@ -933,6 +975,7 @@ export function Cotizacion() {
                           onPdf={() => handlePdf(cotizacion)}
                           onCorreo={() => abrirEnvioCorreo(cotizacion)}
                           onOrdenes={cotizacion.estadoCotizacion === 'Aprobado'
+                            && abonado + 0.01 >= minimo
                             ? () => generarOrdenes(cotizacion)
                             : undefined}
                           onAbono={() => {
@@ -1533,11 +1576,12 @@ export function Cotizacion() {
             >
               Enviar por correo
             </Button>
-            {cotizacionDetalle?.estadoCotizacion === 'Aprobado' && (
-              <Button icon={Wrench} onClick={() => generarOrdenes(cotizacionDetalle)}>
-                Generar órdenes
-              </Button>
-            )}
+            {cotizacionDetalle?.estadoCotizacion === 'Aprobado'
+              && abonadoDetalle + 0.01 >= minimoDetalle && (
+                <Button icon={Wrench} onClick={() => generarOrdenes(cotizacionDetalle)}>
+                  Generar órdenes
+                </Button>
+              )}
             <Button
               variant="primary"
               onClick={() => {
@@ -1674,6 +1718,18 @@ export function Cotizacion() {
               </div>
             )}
 
+            {cotizacionDetalle.estadoCotizacion === 'Aprobado'
+              && abonadoDetalle + 0.01 < minimoDetalle && (
+                <div className="mca-notice is-warning">
+                  <AlertTriangle size={15} strokeWidth={2} />
+                  <span>
+                    <strong>Sin abono vigente:</strong> el abono de esta cotización fue anulado
+                    o eliminado. Registra un abono vigente de al menos{' '}
+                    {formatearMoneda(minimoDetalle, 'COP')} para poder generar las órdenes de servicio.
+                  </span>
+                </div>
+              )}
+
             {cotizacionDetalle.estadoCotizacion !== 'Rechazado' && (
               <form
                 className="mca-abono-box"
@@ -1712,6 +1768,26 @@ export function Cotizacion() {
                         setErroresAbono((actual) => ({ ...actual, monto: undefined }));
                       }}
                     />
+                    {disponibleAbono > 0 && (
+                      <div className="mca-row" style={{ gap: 6, marginTop: 6 }}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          type="button"
+                          onClick={() => aplicarPorcentajeAbono(ABONO_MINIMO_PORCENTAJE / 100)}
+                        >
+                          {ABONO_MINIMO_PORCENTAJE}% del total ({formatearMoneda(minimoDetalle, 'COP')})
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          type="button"
+                          onClick={() => aplicarPorcentajeAbono(1)}
+                        >
+                          Saldo total 100% ({formatearMoneda(disponibleAbono, 'COP')})
+                        </Button>
+                      </div>
+                    )}
                   </Field>
                   <Field
                     label="Fecha del abono"
