@@ -744,6 +744,7 @@ export default function AbonosVentas() {
                           </td>
                           <td className="mca-center">
                             <AccionesFila
+                              onEditar={pago.estado === 'Anulado' ? undefined : () => abrirEditarPago(pago)}
                               onAnular={pago.estado === 'Anulado' ? undefined : () => setPagoAnular(pago)}
                               onEliminar={() => setPagoEliminar(pago)}
                             />

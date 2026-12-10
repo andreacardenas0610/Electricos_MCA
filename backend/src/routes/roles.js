@@ -43,7 +43,7 @@ async function contarUsuariosConRol(client, rolId) {
     try {
       const { rows } = await client.query(
         `SELECT COUNT(*)::int AS total FROM (
-           SELECT usuario_id FROM usuarios WHERE rol_id = $1
+           SELECT id AS usuario_id FROM usuarios WHERE rol_id = $1
            UNION
            SELECT usuario_id FROM usuarios_roles WHERE rol_id = $1
          ) u`,

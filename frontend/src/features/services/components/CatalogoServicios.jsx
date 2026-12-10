@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
   CheckCircle2,
-  Clock,
   FolderPlus,
   Package,
   PauseCircle,
@@ -113,14 +112,6 @@ function FragmentRow({ servicio, desplegado, onToggle, onVer, onEditar, onElimin
         </td>
         <td className="is-muted">{servicio.unidad}</td>
         <td className="is-number mca-strong">{formatearPrecioServicio(servicio)}</td>
-        <td>
-          <div className="mca-row" style={{ gap: 6, flexWrap: 'nowrap' }}>
-            <Clock size={13} strokeWidth={1.9} className="mca-soft" />
-            <span className="is-nowrap">
-              {servicio.tiempo} ({servicio.horas} h)
-            </span>
-          </div>
-        </td>
         <td className="is-number">
           {materiales.length ? (
             <button
@@ -151,7 +142,7 @@ function FragmentRow({ servicio, desplegado, onToggle, onVer, onEditar, onElimin
 
       {desplegado && materiales.length > 0 && (
         <tr className="mca-row--detalle">
-          <td colSpan={8}>
+          <td colSpan={7}>
             <div className="mca-subtabla">
               <div className="mca-subtabla__titulo">
                 <Package size={14} strokeWidth={1.9} />
@@ -401,7 +392,7 @@ export function CatalogoServicios() {
       notify(
         'success',
         servicioEditando ? 'Servicio actualizado' : 'Servicio registrado',
-        `${guardado.nombre} · ${guardado.tiempo} estimado (${guardado.horas} h) · ${guardado.materiales?.length || 0} materiales.`,
+        `${guardado.nombre} · ${guardado.materiales?.length || 0} materiales.`,
       );
       const sobreStock = (guardado.materiales || []).filter(
         (material) => Number(material.cantidad) > Number(material.stock),
@@ -524,15 +515,12 @@ export function CatalogoServicios() {
   const categoriasRegistradas = categorias.length || CATEGORIAS_SERVICIO.length;
   const categoriasUsadas = new Set(servicios.map((servicio) => servicio.categoria)).size;
 
-  const regla = reglaTiempoMoneda(formulario.moneda);
   // Los servicios guardados pueden traer unidades del catálogo de la base
   // ("Hora Servicio", "Metro"): se suman a la lista para no perder el valor al editar.
   const unidadesFormulario = !formulario.unidad
     || UNIDADES_SERVICIO.includes(formulario.unidad)
     ? UNIDADES_SERVICIO
     : [...UNIDADES_SERVICIO, formulario.unidad];
-  const horasFormulario = Number(formulario.horas) > 0 ? Number(formulario.horas) : regla.horas;
-  const diasEstimados = Math.max(1, Math.ceil(horasFormulario / 8));
   const costoServicioMateriales = costoMateriales(formulario.materiales);
   const materialesDisponibles = materiales.filter(
     (material) =>
@@ -551,7 +539,7 @@ export function CatalogoServicios() {
       <PageHeader
         eyebrow="Servicios"
         title="Catálogo de servicios"
-        subtitle="Tarifas, tiempos estimados y materiales que alimentan automáticamente las cotizaciones y la agenda."
+        subtitle="Tarifas y materiales que alimentan automáticamente las cotizaciones y la agenda."
         icon={Wrench}
         actions={
           <>
@@ -653,7 +641,6 @@ export function CatalogoServicios() {
                 <th>Categoría</th>
                 <th>Unidad</th>
                 <th className="is-number">Precio</th>
-                <th>Tiempo estimado</th>
                 <th className="is-number">Materiales</th>
                 <th>Estado</th>
                 <th className="mca-center">Acciones</th>
@@ -662,7 +649,7 @@ export function CatalogoServicios() {
             <tbody>
               {filtrados.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="mca-table__empty">
+                  <td colSpan={7} className="mca-table__empty">
                     <EmptyState
                       icon={Wrench}
                       title="Sin servicios para mostrar"
@@ -705,7 +692,7 @@ export function CatalogoServicios() {
         subtitle={
           servicioEditando
             ? servicioEditando.nombre
-            : 'El tiempo estimado, los materiales y el costo se calculan automáticamente.'
+            : 'Los materiales y el costo se calculan automáticamente.'
         }
         icon={Wrench}
         footer={
@@ -816,26 +803,6 @@ export function CatalogoServicios() {
               />
             </Field>
 
-            <Field
-              label="Horas estimadas"
-              error={errores.horas}
-              hint={`Sugerido por la moneda ${formulario.moneda}: ${regla.horas} h · más de 8 h se reparte en ${diasEstimados} día(s).`}
-              tooltip="Horas que reserva la agenda. El tiempo estimado en días se calcula solo."
-            >
-              <input
-                className="mca-input"
-                type="number"
-                min="1"
-                step="0.5"
-                placeholder={String(regla.horas)}
-                value={formulario.horas}
-                onChange={(event) => {
-                  setFormulario((actual) => ({ ...actual, horas: event.target.value }));
-                  setErrores((actual) => ({ ...actual, horas: '' }));
-                }}
-              />
-            </Field>
-
             <Field label="Estado del servicio">
               <select
                 className="mca-select"
@@ -851,19 +818,6 @@ export function CatalogoServicios() {
                 ))}
               </select>
             </Field>
-
-            <div className="mca-field mca-field--full">
-              <div className="mca-notice is-info">
-                <Clock size={15} strokeWidth={2} />
-                <span>
-                  <strong>Regla de negocio:</strong> la moneda <strong>{formulario.moneda}</strong>{' '}
-                  sugiere <strong>{regla.texto}</strong> ({regla.horas} horas), pero puedes ajustar
-                  las horas estimadas; la agenda reserva <strong>{horasFormulario} h</strong> y, si
-                  supera la jornada de 8 horas, el servicio se reparte en{' '}
-                  <strong>{diasEstimados} día(s)</strong>.
-                </span>
-              </div>
-            </div>
 
             <div className="mca-field mca-field--full">
               <span className="mca-label">Materiales del servicio</span>
@@ -1069,9 +1023,6 @@ export function CatalogoServicios() {
               <DetailItem label="Moneda">{servicioDetalle.moneda}</DetailItem>
               <DetailItem label="Precio">
                 {formatearPrecioServicio(servicioDetalle)}
-              </DetailItem>
-              <DetailItem label="Tiempo estimado">
-                {servicioDetalle.tiempo} ({servicioDetalle.horas} h)
               </DetailItem>
               <DetailItem label="Materiales">
                 {servicioDetalle.materiales?.length || 0} ·{' '}

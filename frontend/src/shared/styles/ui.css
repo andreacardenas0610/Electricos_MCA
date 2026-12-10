@@ -723,14 +723,13 @@
 .mca-table--terceros th:nth-child(7) { width: 10%; }
 .mca-table--terceros th:nth-child(8) { width: 10%; }
 
-.mca-table--services th:nth-child(1) { width: 20%; }
+.mca-table--services th:nth-child(1) { width: 22%; }
 .mca-table--services th:nth-child(2) { width: 18%; }
 .mca-table--services th:nth-child(3) { width: 8%; }
-.mca-table--services th:nth-child(4) { width: 10%; }
-.mca-table--services th:nth-child(5) { width: 15%; }
-.mca-table--services th:nth-child(6) { width: 7%; }
-.mca-table--services th:nth-child(7) { width: 10%; }
-.mca-table--services th:nth-child(8) { width: 12%; }
+.mca-table--services th:nth-child(4) { width: 11%; }
+.mca-table--services th:nth-child(5) { width: 11%; }
+.mca-table--services th:nth-child(6) { width: 10%; }
+.mca-table--services th:nth-child(7) { width: 12%; }
 
 .mca-table--inventory th:nth-child(1) { width: 7%; }
 .mca-table--inventory th:nth-child(2) { width: 14%; }
@@ -821,6 +820,8 @@
 .mca-table--quote-editor th:nth-child(5) { width: 14%; }
 .mca-table--quote-editor th:nth-child(6) { width: 13%; }
 .mca-table--quote-editor th:nth-child(7) { width: 7%; }
+/* En ventanas angostas las columnas no se aplastan: la tabla se desplaza en horizontal. */
+.mca-table--quote-editor { min-width: 640px; }
 
 .mca-table--quote-detail th:nth-child(1) { width: 6%; }
 .mca-table--quote-detail th:nth-child(2) { width: 38%; }

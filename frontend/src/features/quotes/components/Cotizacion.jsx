@@ -1223,6 +1223,7 @@ export function Cotizacion() {
               style={{
                 border: '1px solid var(--border-color)',
                 borderRadius: 'var(--radius-md)',
+                overflowX: 'auto',
               }}
             >
               <table className="mca-table mca-table--quote-editor">
@@ -1231,9 +1232,9 @@ export function Cotizacion() {
                     <th>Descripción</th>
                     <th>Tipo</th>
                     <th>Unidad</th>
-                    <th style={{ width: 96 }}>Tiempo est. (h)</th>
-                    <th style={{ width: 110 }}>Cantidad</th>
-                    <th style={{ width: 150 }}>Vr. unitario</th>
+                    <th>Tiempo est. (h)</th>
+                    <th>Cantidad</th>
+                    <th>Vr. unitario</th>
                     <th className="is-number">Total</th>
                     <th />
                   </tr>
