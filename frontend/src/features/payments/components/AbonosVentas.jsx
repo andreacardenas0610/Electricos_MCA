@@ -65,6 +65,9 @@ const formatearGeneracionCotizacion = (iso) => {
   return `${formatearFecha(fechaLocal)} · ${formatearHora12(horaLocal)}`;
 };
 
+// Vencida: la fecha de vencimiento de la cotización ya pasó.
+const cuentaVencida = (cuenta) => Boolean(cuenta.fechaVencimiento) && cuenta.fechaVencimiento < fechaISO();
+
 const FORMULARIO_PAGO = () => ({
   cotizacionId: '',
   monto: '',
@@ -161,7 +164,7 @@ export default function AbonosVentas() {
 
   const opcionesCuentas = useMemo(
     () => cuentas
-      .filter((cuenta) => !cuenta.esHistorica && cuenta.saldo > 0)
+      .filter((cuenta) => !cuenta.esHistorica && cuenta.saldo > 0 && !cuentaVencida(cuenta))
       .map((cuenta) => ({
         value: String(cuenta.cotizacionId),
         label: `${cuenta.cotizacionId} · ${cuenta.cliente}`,
@@ -219,6 +222,10 @@ export default function AbonosVentas() {
   const abrirRegistrar = (cuenta = null) => {
     if (cuenta && cuenta.saldo <= 0) {
       notify('info', 'Cuenta liquidada', `${cuenta.cotizacionId} no tiene saldo pendiente.`);
+      return;
+    }
+    if (cuenta && cuentaVencida(cuenta)) {
+      notify('error', 'Cotización vencida', `${cuenta.cotizacionId} pasó su vigencia y no admite abonos.`);
       return;
     }
 
@@ -616,6 +623,7 @@ export default function AbonosVentas() {
                       <div className="mca-row" style={{ gap: 6, flexWrap: 'nowrap' }}>
                         <Badge tone="yellow">{cuenta.cotizacionId}</Badge>
                         {cuenta.esHistorica && <Badge tone="danger">Histórica</Badge>}
+                        {cuentaVencida(cuenta) && <Badge tone="danger">Vencida</Badge>}
                       </div>
                     </td>
                     <td>
@@ -662,12 +670,16 @@ export default function AbonosVentas() {
                         <button
                           type="button"
                           className="mca-icon-btn"
-                          title={cuenta.esHistorica ? 'Cotización eliminada' : 'Registrar abono'}
+                          title={cuenta.esHistorica
+                            ? 'Cotización eliminada'
+                            : cuentaVencida(cuenta)
+                              ? 'Cotización vencida: no admite abonos'
+                              : 'Registrar abono'}
                           onClick={() => abrirRegistrar(cuenta)}
-                          disabled={cuenta.esHistorica || cuenta.saldo <= 0}
+                          disabled={cuenta.esHistorica || cuenta.saldo <= 0 || cuentaVencida(cuenta)}
                           style={{
-                            opacity: cuenta.esHistorica || cuenta.saldo <= 0 ? 0.35 : 1,
-                            cursor: cuenta.esHistorica || cuenta.saldo <= 0 ? 'not-allowed' : 'pointer',
+                            opacity: cuenta.esHistorica || cuenta.saldo <= 0 || cuentaVencida(cuenta) ? 0.35 : 1,
+                            cursor: cuenta.esHistorica || cuenta.saldo <= 0 || cuentaVencida(cuenta) ? 'not-allowed' : 'pointer',
                           }}
                         >
                           <Plus size={15} strokeWidth={1.9} />
@@ -694,7 +706,7 @@ export default function AbonosVentas() {
           cuentaDetalle && (
             <>
               <Button onClick={() => setDetalleClave(null)}>Cerrar</Button>
-              {!cuentaDetalle.esHistorica && cuentaDetalle.saldo > 0 && (
+              {!cuentaDetalle.esHistorica && cuentaDetalle.saldo > 0 && !cuentaVencida(cuentaDetalle) && (
                 <Button variant="primary" icon={Plus} onClick={() => abrirRegistrar(cuentaDetalle)}>
                   Registrar abono
                 </Button>
@@ -710,6 +722,15 @@ export default function AbonosVentas() {
                 <div>
                   <strong>Cotización eliminada.</strong> El historial de pagos se conserva y la cuenta
                   sigue siendo localizable por su ID desde el buscador.
+                </div>
+              </div>
+            )}
+
+            {cuentaVencida(cuentaDetalle) && (
+              <div className="mca-notice is-danger">
+                <div>
+                  <strong>Cotización vencida.</strong> Pasó su vigencia y no admite abonos nuevos;
+                  los abonos existentes se conservan.
                 </div>
               </div>
             )}

@@ -12,6 +12,26 @@ function dinero(valor) {
   return Math.round((Number(valor) + Number.EPSILON) * 100) / 100;
 }
 
+// Vencida: hoy es posterior al último día de vigencia (fecha de emisión + días).
+function cotizacionVencida(cotizacion) {
+  if (!cotizacion.fecha_emision) return false;
+  // pg entrega las columnas DATE como Date (medianoche local); con year/month/day
+  // se evitan corrimientos de zona al sumar los días de vigencia.
+  const base = cotizacion.fecha_emision instanceof Date
+    ? cotizacion.fecha_emision
+    : new Date(`${String(cotizacion.fecha_emision).slice(0, 10)}T12:00:00`);
+  if (Number.isNaN(base.getTime())) return false;
+  const vencimiento = new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate() + Math.max(0, Number(cotizacion.dias_vigencia) || 0),
+  );
+  const vencimientoISO = `${vencimiento.getFullYear()}-${String(vencimiento.getMonth() + 1).padStart(2, '0')}-${String(vencimiento.getDate()).padStart(2, '0')}`;
+  const ahora = new Date();
+  const hoyISO = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`;
+  return vencimientoISO < hoyISO;
+}
+
 function validar(datos) {
   const errores = [];
   if (!textoValido(datos.proyecto)) errores.push('proyecto es obligatorio.');
@@ -392,7 +412,7 @@ router.post('/:codigo/generar-ordenes', async (req, res, next) => {
   try {
     await client.query('BEGIN');
     const cotizacionResultado = await client.query(
-      `SELECT codigo, estado, cliente_id, direccion, total
+      `SELECT codigo, estado, cliente_id, direccion, total, fecha_emision, dias_vigencia
        FROM cotizaciones WHERE codigo = $1 FOR UPDATE`,
       [codigo],
     );
@@ -409,6 +429,13 @@ router.post('/:codigo/generar-ordenes', async (req, res, next) => {
       await client.query('ROLLBACK');
       return res.status(400).json({
         mensaje: `La cotización está ${cotizacion.estado}. Solo se generan órdenes cuando está Aprobada.`,
+      });
+    }
+    // Pasada su vigencia la cotización no genera órdenes de servicio.
+    if (cotizacionVencida(cotizacion)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        mensaje: 'La cotización está vencida y no se pueden generar órdenes de servicio.',
       });
     }
 

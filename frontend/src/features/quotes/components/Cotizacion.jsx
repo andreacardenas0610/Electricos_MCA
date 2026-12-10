@@ -520,6 +520,14 @@ export function Cotizacion() {
   // Crea una orden de servicio por cada servicio de la cotización aprobada.
   const generarOrdenes = async (cotizacion) => {
     try {
+      if (cotizacionVencida(cotizacion)) {
+        notify(
+          'error',
+          'Cotización vencida',
+          `${cotizacion.id} pasó su vigencia y no se pueden generar órdenes de servicio.`,
+        );
+        return;
+      }
       const cuenta = cuentas.find(
         (item) => String(item.cotizacionId) === String(cotizacion.id),
       );
@@ -575,6 +583,11 @@ export function Cotizacion() {
   const handleAbonar = async (event, cotizacion) => {
     event.preventDefault();
     if (!cotizacion) return;
+
+    if (cotizacionVencida(cotizacion)) {
+      notify('error', 'Cotización vencida', 'Esta cotización pasó su vigencia y no admite abonos.');
+      return;
+    }
 
     const monto = Number(abono.monto);
     const nuevosErrores = {};
@@ -976,9 +989,10 @@ export function Cotizacion() {
                           onCorreo={() => abrirEnvioCorreo(cotizacion)}
                           onOrdenes={cotizacion.estadoCotizacion === 'Aprobado'
                             && abonado + 0.01 >= minimo
+                            && !cotizacionVencida(cotizacion)
                             ? () => generarOrdenes(cotizacion)
                             : undefined}
-                          onAbono={() => {
+                          onAbono={cotizacionVencida(cotizacion) ? undefined : () => {
                             setCotizacionDetalle(cotizacion);
                             setErroresAbono({});
                             setAbono({
@@ -1577,7 +1591,8 @@ export function Cotizacion() {
               Enviar por correo
             </Button>
             {cotizacionDetalle?.estadoCotizacion === 'Aprobado'
-              && abonadoDetalle + 0.01 >= minimoDetalle && (
+              && abonadoDetalle + 0.01 >= minimoDetalle
+              && !cotizacionVencida(cotizacionDetalle) && (
                 <Button icon={Wrench} onClick={() => generarOrdenes(cotizacionDetalle)}>
                   Generar órdenes
                 </Button>
@@ -1718,6 +1733,17 @@ export function Cotizacion() {
               </div>
             )}
 
+            {cotizacionVencida(cotizacionDetalle) && (
+              <div className="mca-notice is-danger">
+                <AlertTriangle size={15} strokeWidth={2} />
+                <span>
+                  <strong>Cotización vencida:</strong> pasó su vigencia (vencía el{' '}
+                  {formatearFecha(fechaVencimiento(cotizacionDetalle))}) y no admite abonos
+                  ni generación de órdenes de servicio.
+                </span>
+              </div>
+            )}
+
             {cotizacionDetalle.estadoCotizacion === 'Aprobado'
               && abonadoDetalle + 0.01 < minimoDetalle && (
                 <div className="mca-notice is-warning">
@@ -1730,7 +1756,8 @@ export function Cotizacion() {
                 </div>
               )}
 
-            {cotizacionDetalle.estadoCotizacion !== 'Rechazado' && (
+            {cotizacionDetalle.estadoCotizacion !== 'Rechazado'
+              && !cotizacionVencida(cotizacionDetalle) && (
               <form
                 className="mca-abono-box"
                 onSubmit={(event) => handleAbonar(event, cotizacionDetalle)}

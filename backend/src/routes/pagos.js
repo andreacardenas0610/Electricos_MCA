@@ -31,6 +31,28 @@ function ahoraHora() {
   return `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
 }
 
+function fechaVencimiento(emision, diasVigencia) {
+  if (!emision) return null;
+  // pg entrega las columnas DATE como Date (medianoche local); las cadenas
+  // AAAA-MM-DD se aceptan igual. Con year/month/day se evitan corrimientos de zona.
+  const base = emision instanceof Date
+    ? emision
+    : new Date(`${String(emision).slice(0, 10)}T12:00:00`);
+  if (Number.isNaN(base.getTime())) return null;
+  const fecha = new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate() + Math.max(0, Number(diasVigencia) || 0),
+  );
+  return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
+}
+
+// Vencida: hoy es posterior al último día de vigencia (fecha de emisión + días).
+function cotizacionVencida(cotizacion) {
+  const vencimiento = fechaVencimiento(cotizacion.fecha_emision, cotizacion.dias_vigencia);
+  return Boolean(vencimiento) && vencimiento < hoy();
+}
+
 function estadoPago(total, abonado) {
   if (Number(total) <= 0 || Number(abonado) <= 0) return 'PENDIENTE';
   return Number(abonado) >= Number(total) ? 'LIQUIDADO' : 'ABONO PARCIAL';
@@ -98,6 +120,7 @@ router.get('/cuentas', async (req, res, next) => {
       pool.query(
         `SELECT c.codigo, c.cliente_id, c.cliente_nombre, c.documento,
                 c.proyecto, c.fecha_emision, c.creado_en, c.total, c.estado,
+                c.dias_vigencia,
                 COALESCE(SUM(p.monto) FILTER (WHERE p.estado = 'Activo'), 0) AS abonado,
                 COUNT(p.id) FILTER (WHERE p.estado = 'Activo')::int AS cantidad_pagos
          FROM cotizaciones c
@@ -143,6 +166,7 @@ router.get('/cuentas', async (req, res, next) => {
         proyecto: row.proyecto,
         fecha: row.fecha_emision,
         fechaGeneracion: row.creado_en || null,
+        fechaVencimiento: fechaVencimiento(row.fecha_emision, row.dias_vigencia),
         montoTotal: total,
         abonado,
         saldo: Math.max(0, redondear(total - abonado)),
@@ -174,6 +198,7 @@ router.get('/cuentas', async (req, res, next) => {
           proyecto: referencia.proyecto,
           fecha: movimientos[0].fecha,
           fechaGeneracion: null,
+          fechaVencimiento: null,
           montoTotal: total,
           abonado,
           saldo: Math.max(0, redondear(total - abonado)),
@@ -307,6 +332,11 @@ router.post('/', async (req, res, next) => {
     if (cotizacion.estado === 'Rechazado') {
       await client.query('ROLLBACK');
       return res.status(400).json({ mensaje: 'La cotización está rechazada y no admite abonos.' });
+    }
+    // Pasada su vigencia la cotización no admite abonos nuevos.
+    if (cotizacionVencida(cotizacion)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ mensaje: 'La cotización está vencida y no admite abonos.' });
     }
     const { rows: sumaRows } = await client.query(
       `SELECT COALESCE(SUM(monto) FILTER (WHERE estado = 'Activo'), 0) AS abonado

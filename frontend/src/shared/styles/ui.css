@@ -813,15 +813,19 @@
 .mca-table--incidents th:nth-child(4) { width: 41%; }
 .mca-table--incidents th:nth-child(5) { width: 15%; }
 
-.mca-table--quote-editor th:nth-child(1) { width: 40%; }
+.mca-table--quote-editor th:nth-child(1) { width: 32%; }
 .mca-table--quote-editor th:nth-child(2) { width: 9%; }
 .mca-table--quote-editor th:nth-child(3) { width: 7%; }
-.mca-table--quote-editor th:nth-child(4) { width: 10%; }
-.mca-table--quote-editor th:nth-child(5) { width: 14%; }
-.mca-table--quote-editor th:nth-child(6) { width: 13%; }
-.mca-table--quote-editor th:nth-child(7) { width: 7%; }
-/* En ventanas angostas las columnas no se aplastan: la tabla se desplaza en horizontal. */
-.mca-table--quote-editor { min-width: 640px; }
+.mca-table--quote-editor th:nth-child(4) { width: 12%; }
+.mca-table--quote-editor th:nth-child(5) { width: 9%; }
+.mca-table--quote-editor th:nth-child(6) { width: 12%; }
+.mca-table--quote-editor th:nth-child(7) { width: 10%; }
+.mca-table--quote-editor th:nth-child(8) { width: 9%; }
+/* En ventanas angostas las columnas no se aplastan: la tabla se desplaza en
+   horizontal y los encabezados quedan en una sola línea, no apilados. */
+.mca-table--quote-editor { min-width: 720px; }
+.mca-table--quote-editor th { white-space: nowrap; }
+.mca-table--quote-editor .mca-badge { white-space: nowrap; }
 
 .mca-table--quote-detail th:nth-child(1) { width: 6%; }
 .mca-table--quote-detail th:nth-child(2) { width: 38%; }

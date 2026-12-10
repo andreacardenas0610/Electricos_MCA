@@ -165,6 +165,18 @@ function ordenFinalizada(nombre) {
   return nombre === 'Finalizada';
 }
 
+function hoyISO() {
+  const ahora = new Date();
+  return `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`;
+}
+
+function fechaISO(fecha) {
+  if (!fecha) return null;
+  const d = fecha instanceof Date ? fecha : new Date(fecha);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 // La agenda y las órdenes manejan estados distintos. Al cambiar la orden se
 // refleja en su actividad de agenda para que la web y el móvil no muestren
 // estados diferentes del mismo servicio.
@@ -752,7 +764,7 @@ router.patch('/:id/estado', async (req, res, next) => {
   try {
     await client.query('BEGIN');
     const ordenResultado = await client.query(
-      `SELECT id, tercero_id, tecnico_usuario_id, cliente_id, servicio_id, estado_id
+      `SELECT id, tercero_id, tecnico_usuario_id, cliente_id, servicio_id, estado_id, fecha_programada
        FROM ordenes_servicio WHERE id = $1 FOR UPDATE`,
       [ordenId],
     );
@@ -792,6 +804,23 @@ router.patch('/:id/estado', async (req, res, next) => {
       return res.status(409).json({
         mensaje: 'No se puede finalizar la orden sin un servicio asociado. Asigna un servicio antes de finalizarla.',
       });
+    }
+
+    // Solo se finaliza con fecha programada y cuando ese día ya llegó.
+    if (nombreNuevoEstado === 'Finalizada') {
+      const fechaProgramada = fechaISO(orden.fecha_programada);
+      if (!fechaProgramada) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          mensaje: 'No se puede finalizar la orden sin fecha programada. Programa una fecha antes de finalizarla.',
+        });
+      }
+      if (fechaProgramada > hoyISO()) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          mensaje: `La orden no se puede finalizar antes de su fecha programada (${fechaProgramada}).`,
+        });
+      }
     }
 
     await client.query(
