@@ -15,7 +15,8 @@ Copia `.env.example` como `.env` y configura:
 - `JWT_SECRET`: secreto de al menos 32 caracteres.
 - `FRONTEND_URL`: uno o más orígenes web permitidos, separados por comas.
 - `MOBILE_ORIGINS`: orígenes de WebView móvil, separados por comas. No uses `*`.
-- `SMTP_HOST` y credenciales SMTP: necesarios en producción para verificación y recuperación por correo.
+- `BREVO_API_KEY` y `BREVO_SENDER_EMAIL`: necesarios para enviar verificación y recuperación con Brevo. El remitente debe estar verificado en Brevo. También puedes definir `BREVO_SENDER_NAME`.
+- Alternativamente, configura `RESEND_API_KEY` o `SMTP_HOST` y sus credenciales. Si hay más de un proveedor configurado, se prioriza Brevo, luego Resend y por último SMTP.
 
 El `.gitignore` raíz excluye `.env` y permite versionar `.env.example`. No incluyas credenciales reales en archivos versionados.
 
@@ -66,7 +67,7 @@ npm run check
 npm run dev
 ```
 
-La API local inicia en `http://localhost:3000`; `GET /api/health` debe responder `{"estado":"ok"}`. Para Vercel, configura como directorio raíz `backend` y define `DATABASE_URL`, `JWT_SECRET`, `FRONTEND_URL`, `MOBILE_ORIGINS` y SMTP en las variables del proyecto. En el proyecto del frontend, define `VITE_API_URL` como la URL pública del backend terminada en `/api`. Los cambios de variables de Vercel requieren un nuevo despliegue.
+La API local inicia en `http://localhost:3000`; `GET /api/health` debe responder `{"estado":"ok"}`. Para Vercel, configura como directorio raíz `backend` y define `DATABASE_URL`, `JWT_SECRET`, `FRONTEND_URL`, `MOBILE_ORIGINS` y las variables de Brevo (o del proveedor de correo elegido) en el proyecto del backend. En el proyecto del frontend, define `VITE_API_URL` como la URL pública del backend terminada en `/api`. Los cambios de variables de Vercel requieren un nuevo despliegue.
 
 La CORS permite los orígenes configurados, los orígenes móviles locales listados en `.env.example` y solicitudes nativas sin `Origin`. Las solicitudes web no configuradas se rechazan.
 

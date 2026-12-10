@@ -23,8 +23,9 @@ export function RecuperacionContrasena({ onBack, tokenInicial = '' }) {
 
   const solicitar = async (evento) => {
     evento.preventDefault();
-    if (!identificador.trim()) {
-      setAviso({ tipo: 'error', texto: 'Escribe tu usuario o correo electrónico.' });
+    const campoCorreo = evento.currentTarget.querySelector('input[type="email"]');
+    if (!campoCorreo?.validity.valid) {
+      setAviso({ tipo: 'error', texto: 'Escribe un correo electrónico válido.' });
       return;
     }
 
@@ -104,7 +105,7 @@ export function RecuperacionContrasena({ onBack, tokenInicial = '' }) {
       {paso === 1 ? (
         <form className="auth-form" onSubmit={solicitar} noValidate>
           <p className="auth-note">
-            Escribe tu usuario o el correo registrado. Te enviamos un enlace válido por 30 minutos
+            Escribe el correo registrado. Te enviamos un enlace válido por 30 minutos
             para definir una nueva contraseña.
           </p>
           {aviso && (
@@ -113,15 +114,15 @@ export function RecuperacionContrasena({ onBack, tokenInicial = '' }) {
             </p>
           )}
           <label className="auth-field">
-            <span>USUARIO O CORREO</span>
+            <span>CORREO ELECTRÓNICO REGISTRADO</span>
             <div className="auth-input-wrap">
               <Mail className="auth-input-icon" size={15} aria-hidden="true" />
               <input
-                type="text"
+                type="email"
                 value={identificador}
                 onChange={(evento) => setIdentificador(evento.target.value)}
-                placeholder="usuario o correo@empresa.com"
-                autoComplete="username"
+                placeholder="correo@empresa.com"
+                autoComplete="email"
                 required
               />
             </div>

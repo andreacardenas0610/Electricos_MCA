@@ -75,7 +75,19 @@ function puedeSolicitarRecuperacion(clave) {
   return registro.cantidad <= MAX_SOLICITUDES_RECUPERACION;
 }
 
+function escaparHtml(valor) {
+  return String(valor).replace(/[&<>"']/g, (caracter) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[caracter]);
+}
+
 function construirCorreoRecuperacion(nombre, enlace) {
+  const nombreHtml = escaparHtml(nombre || 'usuario');
+  const enlaceHtml = escaparHtml(enlace);
   const subject = 'Recuperación de contraseña · Eléctricos MCA';
   const text = [
     `Hola ${nombre || 'usuario'},`,
@@ -87,7 +99,64 @@ function construirCorreoRecuperacion(nombre, enlace) {
     '',
     'Si no solicitaste el cambio, ignora este mensaje: tu contraseña actual sigue funcionando.',
   ].join('\n');
-  return { subject, text };
+  const html = `<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Recuperación de contraseña</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#172554;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:32px 12px;background-color:#f1f5f9;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background-color:#ffffff;border-radius:16px;overflow:hidden;">
+            <tr>
+              <td style="padding:24px 32px;background-color:#123b5d;color:#ffffff;">
+                <p style="margin:0;font-size:13px;font-weight:bold;letter-spacing:1.5px;">ELÉCTRICOS MCA</p>
+                <p style="margin:8px 0 0;color:#c9e6f5;font-size:13px;">Seguridad de tu cuenta</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:36px 32px 28px;">
+                <p style="margin:0 0 12px;color:#475569;font-size:15px;">Hola ${nombreHtml},</p>
+                <h1 style="margin:0 0 16px;color:#123b5d;font-size:25px;line-height:1.3;">Restablece tu contraseña</h1>
+                <p style="margin:0 0 24px;color:#475569;font-size:15px;line-height:1.7;">
+                  Recibimos una solicitud para cambiar la contraseña de tu cuenta. Usa el botón para elegir una nueva.
+                </p>
+                <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 24px;">
+                  <tr>
+                    <td align="center" style="border-radius:8px;background-color:#087e8b;">
+                      <a href="${enlaceHtml}" style="display:inline-block;padding:14px 24px;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none;border-radius:8px;">Cambiar contraseña</a>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0 0 8px;color:#475569;font-size:14px;line-height:1.6;">
+                  Este enlace vence en <strong>30 minutos</strong> y solo puede utilizarse una vez.
+                </p>
+                <p style="margin:20px 0 8px;color:#64748b;font-size:13px;line-height:1.6;">
+                  Si el botón no funciona, copia y pega este enlace en tu navegador:
+                </p>
+                <p style="margin:0;word-break:break-all;font-size:12px;line-height:1.6;">
+                  <a href="${enlaceHtml}" style="color:#087e8b;">${enlaceHtml}</a>
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 32px;background-color:#f8fafc;border-top:1px solid #e2e8f0;">
+                <p style="margin:0;color:#64748b;font-size:13px;line-height:1.6;">
+                  Si no solicitaste este cambio, ignora este correo. Tu contraseña actual seguirá funcionando.
+                </p>
+                <p style="margin:12px 0 0;color:#94a3b8;font-size:12px;">Mensaje automático · Eléctricos MCA</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+  return { subject, text, html };
 }
 
 function construirCorreoVerificacion(nombre, enlace) {
@@ -147,6 +216,7 @@ async function enviarEnlaceCuenta(usuario, tipo, token, req) {
     destinatario: usuario.correo_electronico,
     subject: mensaje.subject,
     text: mensaje.text,
+    html: mensaje.html,
   });
   return { enlace, enviado: true };
 }
@@ -609,10 +679,14 @@ router.post('/recuperar', async (req, res, next) => {
     if (!puedeSolicitarRecuperacion(clave)) return res.json({ mensaje: MENSAJE_RECUPERACION });
 
     const { rows } = await pool.query(
-      `SELECT id, nombre_completo, correo_electronico, estado, verificado
-       FROM usuarios
-       WHERE lower(usuario) = lower($1)
-          OR lower(coalesce(correo_electronico, '')) = lower($1)
+      `SELECT u.id,
+              COALESCE(p.nombre_completo, u.nombre_completo) AS nombre_completo,
+              COALESCE(p.correo_electronico, u.correo_electronico) AS correo_electronico,
+              u.estado, u.verificado
+       FROM usuarios u
+       LEFT JOIN personas p ON p.id = u.persona_id
+       WHERE lower(u.usuario) = lower($1)
+          OR lower(coalesce(p.correo_electronico, u.correo_electronico, '')) = lower($1)
        LIMIT 1`,
       [identificador],
     );
